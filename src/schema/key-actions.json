@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "area": "key-actions",
+  "about": "Key action engine (open firmware 0xEE, caps 'keyActions'): per key, what happens at which depth / after how long held. Engine from INFO [12]: 2 conditions + modes + mouse keys, 3 shared mouse speed, 4 speed by pressure, 5 notHeld, 6 the RAM-sized pool ('kaPool': parts, banks, 32 modes, 12-byte conditions), 7 text output. The JSON rule form and its validation are the driver's (src/key-actions.js, src/key-modes.js).",
+  "blocks": [
+    { "id": "kaInfo", "frame": "host", "get": [238, 0], "base": 8, "size": 30, "needs": "keyActions", "codec": "kaInfo",
+      "note": "read only. Engine 1..5 use the u8 fields; engine 6 replaces entries / used / conditions with the u16s and adds the pool.",
+      "fields": [
+        { "name": "entries", "at": 8, "type": "u8", "help": "records in the table (engine 6: u16 at [20])" },
+        { "name": "maxRules", "at": 9, "type": "u8" },
+        { "name": "used", "at": 10, "type": "u8", "help": "engine 6: u16 at [22]" },
+        { "name": "recordBytes", "at": 11, "type": "u8" },
+        { "name": "engine", "at": 12, "type": "u8", "help": "< 2 reads as 1" },
+        { "name": "conditions", "at": 13, "type": "u8", "help": "engine >= 2 (engine 6: u16 at [24])" },
+        { "name": "modes", "at": 14, "type": "u8", "help": "engine >= 2" },
+        { "name": "activeModes", "at": 15, "type": "u8", "help": "engine >= 2 (engine 6: u32 at [16])" },
+        { "name": "activeModes6", "at": 16, "type": "u32", "json": false },
+        { "name": "entries6", "at": 20, "type": "u16", "json": false },
+        { "name": "used6", "at": 22, "type": "u16", "json": false },
+        { "name": "conditions6", "at": 24, "type": "u16", "json": false },
+        { "name": "bank", "at": 26, "type": "u8", "zero": 15, "help": "engine 6: condition entries per bank" },
+        { "name": "maxParts", "at": 27, "type": "u8", "help": "engine 6" },
+        { "name": "poolBytes", "at": 28, "type": "u32", "help": "engine 6: pool { bytes, used }" },
+        { "name": "poolUsed", "at": 32, "type": "u32" },
+        { "name": "imageBytes", "at": 36, "type": "u16", "help": "engine 6" } ] }
+  ],
+  "tables": [
+    { "id": "keyActions", "frame": "host", "read": [238, 1, "$slot", "$part"], "write": [238, 2, "$slot"], "list": [238, 3, "$start"],
+      "data": 8, "page": 56, "pages": 1, "record": 56, "count": "info:entries", "needs": "keyActions", "codec": "kaRecord",
+      "errorAt": 2, "errors": [null, "the key has no map", "the key action table is full", "bad rule", "bad slot", "in use", "the key action maps live in the keyboard's program (this firmware has no key action engine: update the app)"],
+      "fields": [
+        { "name": "slot", "at": 0, "type": "u8" },
+        { "name": "n", "at": 1, "type": "u8", "max": 6, "help": "rules in this record" },
+        { "name": "gap", "at": 2, "type": "u8", "help": "centi-mm" },
+        { "name": "flags", "at": 3, "type": "u8" },
+        { "name": "press", "at": 4, "type": "u16", "help": "centi-mm" },
+        { "name": "part", "at": 6, "type": "u8", "help": "engine 6: record n of the key" },
+        { "name": "bank", "at": 7, "type": "u8", "help": "engine 6: condition bank (entries bank * 15 + nibble)" },
+        { "name": "rules", "at": 8, "type": "bytes", "size": 48, "repeat": 6, "stride": 8,
+          "help": "rule: [trigger | condition nibble << 4, mode, tval u16, output, a, b, c]; output 11 FLASH (mode byte = times 1..15, a b c = RGB, 0,0,0 green; caps modeFlash), 12 TEXT (engine 7, a = text key 0..63), ARG rule 15 (mouse keys: mode = keep ms / 10, c bit 0 shared speed (engine 3), bits 1..2 speed by (engine 4)) followed by a DEPTH rule [15, 0, 0, 0, from, to, 0, 0] in 0.1 mm" } ],
+      "note": "GET [slot, part] -> [2] 0 / 1 no map, [3] slot, [8..63] record; SET -> [2] 0 ok / 2 full / 3 bad rule ([3] rule index, 0xFF header) / 4 bad slot; LIST [start] -> [3] slots returned, [4] total in use, [8..] slots with maps (ascending)." },
+    { "id": "kaConditions", "frame": "host", "read": [238, 4, "$idx"], "write": [238, 5, "$idx"], "data": 8, "record": 12, "count": "info:conditions",
+      "index": { "name": "idx", "min": 1, "max": 255, "error": "condition entry is 1..255" }, "needs": "kaModes", "codec": "kaCond",
+      "fields": [
+        { "name": "keys", "at": 0, "type": "bytes", "size": 3, "help": "slots held, 255 = unused" },
+        { "name": "modes", "at": 3, "type": "u8", "help": "modes 1..3 on (bits 0..2) | off << 4" },
+        { "name": "on", "at": 4, "type": "u32", "help": "engine 6: modes on mask (bit n-1 = mode n)" },
+        { "name": "off", "at": 8, "type": "u32", "help": "engine 6: modes off mask" } ],
+      "note": "sent in its shortest form: 4 bytes when it names only modes 1..3 (every engine reads them), 12 when it names modes 4..32. Free entry = [255, 255, 255, 0]. SET errors: 3 bad value, 4 bad index, 5 in use." },
+    { "id": "kaModes", "frame": "host", "read": [238, 6, "$n"], "write": [238, 7, "$n"], "data": 8, "record": 24, "count": "info:modes",
+      "index": { "name": "mode", "min": 1, "max": 32, "error": "mode is 1..32" }, "needs": "kaModes", "codec": "kaMode",
+      "fields": [
+        { "name": "name", "at": 0, "type": "bytes", "size": 16, "help": "UTF-8, NUL padded, no NUL inside; '' = unnamed" },
+        { "name": "flash", "at": 16, "type": "u8", "help": "engine 6: bit 7 = the mode has its own flash settings, bit 0 no enter flash, bit 1 no leave flash" },
+        { "name": "enterColor", "at": 17, "type": "rgb" },
+        { "name": "reserved", "at": 20, "type": "u8" },
+        { "name": "leaveColor", "at": 21, "type": "rgb" } ],
+      "note": "GET reply: [3] n, [4] active mask (modes 1..8), name at [8..23], flash at [24..31]. Modes 1..3 are the user layers 1..3; 4..32 are flags (engine 6). A write without flash bytes keeps the flash settings." }
+  ]
+}

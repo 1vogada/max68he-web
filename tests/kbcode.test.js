@@ -17,7 +17,7 @@ const compile = (code, state = null) => C.compile(code, { state, run: K.runScrip
 const errs = async (code, state) => (await compile(code, state)).errors.map((e) => `${e.line}: ${e.message}`);
 // a keyboard with everything (engine 3); override what a test needs
 const FULL = ['keyActions', 'dksLevels', 'fnLayers', 'textKeys', 'gamepad', 'gamepadPlus', 'sequence', 'sequenceGlide', 'textTyping',
-  'compatMode', 'releaseDebounce', 'idleDim', 'optionsLayers', 'fxEffects', 'modeFlash'];
+  'compatMode', 'releaseDebounce', 'idleDim', 'optionsLayers', 'fxEffects', 'modeFlash', 'script'];
 const STATE = { model: 'max68he', open: true, features: FULL, engine: 3, entries: 16, hostApi: 3, openModes: [0x40, 0x42, 0x46],
   modes: [{ id: 1, name: '' }, { id: 2, name: '' }, { id: 3, name: '' }], profile: 0, unitMm: 0.005 };
 
@@ -275,7 +275,7 @@ kb.key('PgUp').when('tap', 200).do(kb.send('A'), kb.flash('orange', 15));`, STAT
   assert.deepStrictEqual(r.errors, []);
   assert.deepStrictEqual(r.plan.keyActions.maps.map((m) => [m.key, m.rules.map((x) => x.do)]), [
     ['Home', [{ flash: [255, 0, 255], times: 5 }]], ['Del', [{ flash: true }]], ['PgUp', [{ key: 'A' }, { flash: [255, 165, 0], times: 15 }]]]);
-  const KA = require('../src/key-actions');
+  const KA = require('../src/features/key-actions/spec');
   const home = KA.toRecord(KA.parseSpec({ ...r.plan.keyActions.maps[0], key: undefined, slot: 85 }), 85);
   assert.deepStrictEqual(home.slice(8, 16), [0x05, 5, 0, 0, 0x0b, 0xff, 0x00, 0xff], 'the firmware doc example');
   for (const [code, re] of [["kb.key('A').when('press').do(kb.flash('red', 0))", /A: do: times is a whole number within 1..15/],
@@ -548,4 +548,77 @@ test('apply: kb.flash writes the FLASH record on firmware with caps modeFlash, a
   const n = await K.apply(no.kb, code);
   assert.ok(!n.ok && n.errors.some((e) => /kb\.flash needs a newer open firmware/.test(e.message)));
   assert.deepStrictEqual(no.sent.filter((p) => p[0] === 0xee && p[1] === 2), [], 'no record sent');
+});
+
+// the tutorial author's findings (docs/tutorials/code.md)
+test('kb.type: a rule types a text; check says which text key apply uses; engine 7 or an error', async () => {
+  const v7 = { ...STATE, engine: 7, conditions: 15 };
+  const code = "kb.key('S').when('hold', 600).if({ held: 'Fn' }).do(kb.type('See you!'));";
+  const r = await compile(code, v7);
+  assert.deepStrictEqual(r.errors, []);
+  assert.deepStrictEqual(r.plan.keyActions.maps[0].rules[0].do, { text: 'See you!' });
+  assert.deepStrictEqual((await compile("kb.key('S').when('press').do(kb.type(3))", v7)).plan.keyActions.maps[0].rules[0].do, { text: 3 });
+  // no keyboard: the text and "a free text key", never "text key 0"
+  const line = (d) => d.changes.find((c) => /^Key map S/.test(c.text)).text;
+  assert.strictEqual(line(C.diff(r.plan, null, null)), 'Key map S: While Fn is held, hold 0.60 s: type "See you!" (Apply puts it in a free text key)');
+  // a keyboard: the slot the driver picks (the one holding the text, else free from 63 down, after the script's kb.text)
+  const texts = Array(64).fill('');
+  texts[63] = 'taken';
+  const cur = (all) => ({ keyActions: { maps: [], modes: v7.modes, entries: 16 }, allTexts: all });
+  assert.match(line(C.diff(r.plan, cur(texts), v7)), /type "See you!" \(into text key 62, free now\) \(new\)$/);
+  const withText = await compile(`kb.text(62, 'x');\n${code}`, v7);
+  assert.match(line(C.diff(withText.plan, cur(texts), v7)), /into text key 61, free now/);
+  assert.match(line(C.diff(r.plan, cur(Object.assign([...texts], { 10: 'See you!' })), v7)), /\(text key 10, which already holds it\)/);
+  assert.match(C.diff(r.plan, cur(Array(64).fill('x')), v7).problems[0], /all 64 text keys hold a text/);
+  // an unchanged map that types a text compares equal once its text key is known
+  const KA = require('../src/features/key-actions/spec');
+  const old = { ...KA.preview({ slot: 0, rules: [{ when: 'hold', ms: 600, if: { held: ['Fn'] }, do: { text: 10 } }] }), slot: C.keyTable('max68he').byName.get('s').slot };
+  const same = { keyActions: { maps: [old], modes: v7.modes, entries: 16 }, allTexts: Object.assign([...texts], { 10: 'See you!' }) };
+  assert.deepStrictEqual(C.diff(r.plan, same, v7).changes, []);
+  // engine 3 (and the JSON form): refused, like speedBy pressure on engine 3
+  for (const c of [code, "kb.key('S').when('press').do({ text: 'hi' })"]) {
+    assert.match((await errs(c, STATE))[0], /^1: typing a text from a rule \(kb\.type\) needs a newer open firmware \(key action engine 7\)/);
+  }
+});
+
+test('summaries: mouse defaults shown, no stray full stops, mode layers by name', async () => {
+  const M = require('../src/features/key-actions/modes');
+  assert.deepStrictEqual(M.summary({ rules: [{ when: 'press', do: { mouseKeys: 'up' } }] }),
+    ['While pressed: move the mouse up, 100 -> 1200 px/s over 1.00 s (ease in)']);
+  assert.deepStrictEqual(M.summary({ rules: [{ when: 'press', do: { mouseKeys: 'wheelDown', rampMs: 0 } }] }), ['While pressed: scroll down at 10 notches/s']);
+  const send = await K.check("kb.key('C').when('press').do(kb.send('Ctrl+C')).do(kb.send('A'));");
+  assert.strictEqual(send.summary[0], 'Key map C: Light press: presses Ctrl+C / Light press: presses A');
+  const nav = await K.check("const nav = kb.mode('Nav');\nkb.key('H').remap('Left', nav);\nkb.key('J').remap('Down', 'l2');");
+  assert.ok(nav.summary.includes("H on mode Nav's layer: Left") && nav.summary.includes("J on mode 2's layer: Down"), JSON.stringify(nav.summary));
+  // modes 4..32 have no layer: say to use a rule
+  assert.match((await errs("kb.mode('X', 5); kb.key('H').remap('Left', 'X');"))[0], /mode "X" is mode 5; only modes 1\.\.3 have a layer of their own.*kb\.mode\("X"\)\.remap\(key, value\)/);
+});
+
+test('rule .how() is .mode(); a missing backtick key says what types it', async () => {
+  const a = await compile("kb.key('W').when('press').how('while').do(kb.send('A'));", STATE);
+  const b = await compile("kb.key('W').when('press').mode('while').do(kb.send('A'));", STATE);
+  assert.deepStrictEqual(a.errors, []);
+  assert.deepStrictEqual(a.plan.keyActions, b.plan.keyActions);
+  assert.match((await errs("kb.mode('M'); kb.key('W').when('press').how('M').do(kb.send('A'))", STATE))[0], /\.how\(\) is the same.*\.if\(\{ mode: "M" \}\)/);
+  for (const name of ['`', 'grave', 'Backtick']) {
+    assert.match((await errs(`kb.key('${name}').actuation(1)`))[0], /^1: no key named .*: the MAX68HE has no ` key \(Esc sits there\): Fn \+ Esc types `.*kb\.key\('Esc'\)\.remap\('`'\)/);
+  }
+  assert.match((await errs("kb.key('F1').actuation(1)"))[0], /the MAX68HE has no F1 key \(the X82HE Pro has one\)/);
+  assert.match((await errs("kb.key('Foo').actuation(1)"))[0], /^1: no key named "Foo" on the MAX68HE \(see kb\.layout\)$/);
+});
+
+test('limits: modes and rule slots from the keyboard (INFO), documented defaults and notes without one', async () => {
+  const modes = (n) => Array.from({ length: n }, (_, i) => `kb.mode('M${i + 1}');`).join('\n');
+  // engine 6+: as many modes as INFO says
+  const six = { ...STATE, engine: 7, conditions: 15, modeCount: 6, modes: Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: '' })) };
+  assert.deepStrictEqual(await errs(modes(6), six), []);
+  assert.deepStrictEqual(await errs(modes(7), six), ['7: at most 6 modes (as many as this keyboard has)']);
+  assert.match((await errs("kb.mode('X', 7)", six))[0], /mode number is 1\.\.6, not 7/);
+  assert.match((await errs(modes(4), STATE))[0], /^4: at most 3 modes \(this keyboard's key action engine 3; engine 6\+ firmware has up to 32\)/);
+  // no keyboard: up to 32, a note past the older 3 modes / 6 rule slots per key
+  const r = await K.check(`${modes(4)}\nfor (let i = 0; i < 7; i++) kb.key('Q').when('down', 0.5 + i * 0.3).do(kb.send('A'));`);
+  assert.deepStrictEqual(r.errors, []);
+  assert.ok(r.notes.some((n) => /^Mode 4 \(M4\): a keyboard before key action engine 6 has 3 modes/.test(n)), JSON.stringify(r.notes));
+  assert.ok(r.notes.some((n) => /^Q: its rules take 7 rule slots; a keyboard before key action engine 6 has 6 per key/.test(n)), JSON.stringify(r.notes));
+  assert.match((await errs(modes(33)))[0], /^33: at most 32 modes \(the most any firmware has\)/);
 });

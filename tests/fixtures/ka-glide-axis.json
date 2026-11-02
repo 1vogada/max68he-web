@@ -1,0 +1,14 @@
+{
+ "modes": [{ "id": 1, "name": "Mouse" }, { "id": 2, "name": "Game" }],
+ "maps": [
+  { "key": "M", "rules": [{ "when": "press", "if": { "held": ["Fn", "LCtrl"] }, "do": { "mode": "Mouse", "action": "toggle" } }] },
+  { "key": "N", "rules": [{ "when": "press", "if": { "held": ["Fn", "LCtrl"] }, "do": { "mode": "Game", "action": "enter" } }] },
+  { "key": "G", "rules": [
+   { "when": "press", "if": { "mode": "Mouse" }, "do": { "glide": [120, -40], "ms": 300 } },
+   { "when": "release", "if": { "mode": "Mouse" }, "do": { "glide": [-60, 200], "ms": 150 } }
+  ] },
+  { "key": "H", "rules": [{ "when": "press", "mode": "while", "if": { "mode": "Game" }, "do": { "axis": "LX+", "from": 0.5, "to": 3.0 } }] },
+  { "key": "J", "rules": [{ "when": "press", "mode": "toggle", "if": { "mode": "Game" }, "do": { "axis": "RT", "from": 0.2, "to": 2.0 } }] },
+  { "key": "K", "rules": [{ "when": "press", "mode": "while", "if": { "mode": "Game" }, "do": { "axis": "LX+", "percent": 40 } }] }
+ ]
+}

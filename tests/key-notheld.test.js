@@ -6,8 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const K = require('../src/key-actions');
-const M = require('../src/key-modes');
+const K = require('../src/features/key-actions/spec');
+const M = require('../src/features/key-actions/modes');
 const { fakeKeyboard } = require('./fixtures/ka-fake');
 const { MAX68HE_KEYS } = require('./fixtures/max68he-keys');
 const { fixturePackets, toHex } = require('../scripts/ka-fixture');
@@ -68,7 +68,7 @@ test('engine 5: the tilde example writes the committed .hex, reads back, rewrite
 });
 
 test('backup / restore keeps notHeld conditions (raw records)', async () => {
-  const KM = require('../src/key-map-backup');
+  const KM = require('../src/features/key-actions/backup');
   const a = kb();
   await a.kb.setKeyActionsBatch(TILDE);
   const t = JSON.parse(JSON.stringify(await KM.readTable(a.kb)));

@@ -1,0 +1,5 @@
+/* Switches > Switch types (pages/switch-types.js) */
+.swt-types { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.swt-types li { display: flex; align-items: center; gap: 8px; }
+.swt-dot { width: 12px; height: 12px; border-radius: 3px; background: var(--cap); border: 1px solid var(--line); flex: none; }
+#swt-about .muted { font-size: 0.9em; }

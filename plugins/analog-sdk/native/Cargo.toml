@@ -1,0 +1,35 @@
+[package]
+name = "max68he-analog-plugin"
+version = "0.1.0"
+edition = "2021"
+description = "Wooting Analog SDK plugin (C plugin ABI) for the Attack Shark MAX68HE / X68MAX: per-key analog depth from the keyboard's travel stream"
+license = "MIT"
+publish = false
+
+[lib]
+name = "max68he_analog_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The SDK's C plugin ABI: 1 = the released SDK (0.8.x, 0.9.x); abi2 = its develop branch (0.10, DeviceInfo gains
+# support_level). The device info always carries support_level at the end, so only the version number differs.
+abi2 = []
+
+# hidapi: Windows uses its pure-Rust backend (no C hidapi compiled in, nothing extra exported)
+[target.'cfg(not(windows))'.dependencies]
+hidapi = { version = "2.6", default-features = false, features = ["linux-static-hidraw"] }
+
+[target.'cfg(windows)'.dependencies]
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }

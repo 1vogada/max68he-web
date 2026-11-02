@@ -1,4 +1,5 @@
-// One-line descriptions of the lighting effects, shown under the Effect picker.
+// The lighting effects: names (built-in, plus the open firmware's from the state) and one-line
+// descriptions, shown under the Effect picker (RGB settings) and on Quick settings.
 // Stock firmware draws modes 1-19 itself; the open firmware draws them with its
 // own code (led_effects.c / fx.c), which so far only implements some of them.
 (() => {
@@ -66,4 +67,13 @@
     const s = STOCK[mode];
     return s ? s[openFirmware ? 1 : 0] : '';
   };
+
+  // [mode, name, options (directions) | { noColour }]
+  App.effectModes = [
+    [1, 'Static'], [2, 'Breathing'], [3, 'Spectrum', { noColour: true }], [4, 'Wave', ['Right', 'Left', 'Down', 'Up']],
+    [5, 'Ripple'], [6, 'Star dots'], [7, 'Flow', ['Zigzag', 'Spiral']], [8, 'Key shadow'], [9, 'Layers'],
+    [10, 'Sine'], [11, 'Spring', ['Outward', 'Inward']], [12, 'Neon', ['Right', 'Left']], [14, 'Radiant'],
+    [15, 'Loop', ['CCW', 'CW']], [16, 'Colour grid'], [17, 'Snowfall'], [18, 'Meteor'], [19, 'Silent snow'],
+  ];
+  App.effectName = (mode) => App.effectModes.find((m) => m[0] === mode)?.[1] ?? App.st?.openModes?.[mode] ?? (mode === undefined ? '–' : `Effect ${mode}`);
 })();

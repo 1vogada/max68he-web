@@ -18,8 +18,8 @@ pictures, scan-speed figures, one-click flashing with recovery, timed key / mous
 | Feature | Wootility | Us | Work |
 |---|---|---|---|
 | Gamepad from key depth, sticks / triggers / buttons / D-pad | ✅ | ✅ on the keyboard, no PC software | |
-| Xbox controller (XInput), works in every PC game | ✅ | ❌ DirectInput only | fw: XInput interface + MS OS descriptors (risky, own phase) |
-| Controller type choice | ✅ Xbox / DirectInput | ❌ | fw + ui |
+| Xbox controller (XInput), works in every PC game | ✅ | 🟡 built + host-tested (fw xinput, 2026-10-29), not on hardware yet | hardware test: HANDOFF "xinput" |
+| Controller type choice | ✅ Xbox / DirectInput | 🟡 HID / XInput / off on the Gamepad page, MCP, kbcode, Fn+Ctrl+X (not on hardware yet) | |
 | Curve editor, draggable points, presets (Linear, Aggro, Slow, Smooth) | ✅ | ✅ (fw `f2350e6`, flashed 2026-10-27) | |
 | Anti-deadzone | ✅ | ✅ | |
 | Angle adjustment (diagonals) | ✅ | ✅ | |
@@ -102,7 +102,7 @@ already speaks 64-byte feature reports, which WebHID has (`sendFeatureReport` / 
 
 1. Gamepad, safe part: curve points, anti-deadzone, angle, square, snappy (fw); tabs, curve editor,
    button palette, tester (ui).
-2. Gamepad XInput (fw, risky: tested with a recovery plan before flashing).
+2. Gamepad XInput (fw, risky: tested with a recovery plan before flashing). Built 2026-10-29 (branch xinput, default HID); the hardware test is next.
 3. Profiles: names, saved profiles, app-linked switching, undo / redo.
 4. ✅ Remap presets and drag and drop, active advanced keys list, colour history, effect presets (2026-10-27).
 5. ✅ Firmware options: compatibility mode, debounce, dim-then-off, reset button (Num Lock n/a); flashed 2026-10-27.

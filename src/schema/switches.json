@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "area": "switches",
+  "about": "Switch types (open firmware, CAPS word 4 'switchTypes', make SWITCHES): which switch sits in which key, and per type how its magnet reading turns into travel. Type 0 is the stock switch (the board's assumed span over its full travel, linear: the travel the firmware has always computed). Types 1..3 are slots the driver fills from its preset library (src/features/switch-types/presets.js), so a new switch preset needs no firmware.",
+  "blocks": [
+    { "id": "switchTypes", "frame": "host", "get": [254, 21], "set": [254, 22], "base": 8, "size": 56, "lenAt": 2,
+      "needs": "switchTypes", "codec": "switchTypes", "label": "Switch types",
+      "help": "Open firmware only (CAPS 'switchTypes'). Which switch is in which key, and per switch type its full travel, magnet strength and travel curve, so actuation / rapid trigger distances mean real millimetres on every switch.",
+      "fw": { "store": "swtypes", "dirty": "swtypes_dirty", "saved": { "image": "options", "at": 132, "if": "FEATURE_SWITCHES" } },
+      "rest": "GET|POST /api/switch-types", "mcp": ["get_switch_types", "set_switch_types"],
+      "note": "0xFE 21 read / 22 write, the 56 bytes at [8], [2] = 56. Older firmware answers these sub-commands with the options reply: check the CAPS feature first (the reply's [2] is 56 here). Factory state all 0 = every key the stock switch. A type whose full travel is 0 behaves as the stock switch. The firmware stores what is sent and clamps when it uses it (full 100..600, span 40..250, exponent 1..255); the driver refuses values outside. Calibration (0xFE 15) still measures each key; with a type, its span is the type's bottom.",
+      "fields": [
+        { "name": "map", "at": 8, "type": "bytes", "size": 32, "group": "map",
+          "help": "per stock slot (col*6 + row, 0..127) its type 0..3, 2 bits each: slot s at byte s / 4, bits (s % 4) * 2" },
+        { "name": "t1FullCmm", "at": 40, "type": "u16", "group": "types", "help": "type 1: full travel, 0.01 mm (100..600 = 1.00..6.00 mm; 0 = empty slot, the stock switch)" },
+        { "name": "t1SpanPct", "at": 42, "type": "u8", "group": "types", "help": "type 1: magnet strength, its reading at the bottom as % of the stock switch's (40..250, 0 = 100; used while a key is not calibrated)" },
+        { "name": "t1Shape", "at": 43, "type": "enum", "values": ["linear", "easeIn", "easeOut", "easeInOut", "smooth", "sqrt", "power"], "group": "types",
+          "help": "type 1: travel curve, reading (0 rest .. 1 bottom) -> travel (0 .. full), curve.c shapes" },
+        { "name": "t1Exp10", "at": 44, "type": "u8", "group": "types", "help": "type 1: the curve's exponent in tenths (easeIn / easeOut / easeInOut / power; 0 = 2.0)" },
+        { "name": "t2FullCmm", "at": 48, "type": "u16", "group": "types" },
+        { "name": "t2SpanPct", "at": 50, "type": "u8", "group": "types" },
+        { "name": "t2Shape", "at": 51, "type": "enum", "values": ["linear", "easeIn", "easeOut", "easeInOut", "smooth", "sqrt", "power"], "group": "types" },
+        { "name": "t2Exp10", "at": 52, "type": "u8", "group": "types" },
+        { "name": "t3FullCmm", "at": 56, "type": "u16", "group": "types" },
+        { "name": "t3SpanPct", "at": 58, "type": "u8", "group": "types" },
+        { "name": "t3Shape", "at": 59, "type": "enum", "values": ["linear", "easeIn", "easeOut", "easeInOut", "smooth", "sqrt", "power"], "group": "types" },
+        { "name": "t3Exp10", "at": 60, "type": "u8", "group": "types" } ],
+      "groups": {
+        "map": { "codec": "switchMap", "json": "keys", "note": "JSON { slot: type } for every slot with a key; the driver writes the whole map" },
+        "types": { "codec": "switchModels", "json": "types", "note": "JSON [{ slot: 1..3, fullMm, spanPct, shape, exponent }]; fullMm 0 = empty slot (stock)" } } }
+  ]
+}

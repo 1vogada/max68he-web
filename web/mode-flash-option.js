@@ -11,9 +11,9 @@
   let names = ['', '', ''];
 
   const supported = () => (App.st?.features ?? []).includes('modeFlash') && Boolean(App.st?.fwOptions?.modeFlash);
-  const hex = (c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  const hex = App.ui.hex;
   const rgb = (h) => { const v = parseInt(h.slice(1), 16); return [v >> 16, (v >> 8) & 0xff, v & 0xff]; };
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = App.ui.esc;
   const label = (n) => (names[n - 1] ? `Mode ${n} · ${esc(names[n - 1])}` : `Mode ${n}`);
 
   function rows() {
@@ -61,7 +61,7 @@
             const r = await App.api('POST', '/api/fw-options', { modeFlash: [rowValue(row)] });
             App.st.fwOptions = r.fwOptions;
             App.fillFirmware?.(r.fwOptions);
-            App.toast('Saved to the keyboard');
+            App.toast(`Mode flash for ${row.querySelector('.mf-name')?.textContent?.trim() || 'the mode'}: saved on the keyboard`);
           } finally { fill(App.st.fwOptions); }   // a refused change (black, older firmware) shows what the keyboard has
         });
       });

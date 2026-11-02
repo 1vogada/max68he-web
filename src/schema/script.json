@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "area": "script",
+  "about": "On-keyboard scripts (open firmware 0xED, script.h, CAPS word 4 bit 0 'script'): a bounded bytecode VM runs a verified program stored on the keyboard, with the setup that produced it stored next to it (src/kbscript-store.js). Design, bytecode, limits: docs/SCRIPT-VM.md. Firmware copy: none yet (add this file to firmware/schema when the VM's handler moves onto the schema engines).",
+  "blocks": [
+    { "id": "scriptStatus", "frame": "host", "get": [237, 0], "base": 8, "size": 32, "needs": "script",
+      "note": "every 0xED reply: [2] = result 0 ok, 1 busy (still stopping the script), 2 out of order, 3 out of range, 4 CRC mismatch, 5 nothing to start, 255 unknown sub-command. srcLength / srcFormat exist from VM 2 ([13] >= 2); parsed by the feature (src/features/script/protocol.js).",
+      "fields": [
+        { "name": "state", "at": 8, "type": "enum", "values": ["empty", "loading", "running", "fault", "stopped"] },
+        { "name": "fault", "at": 9, "type": "u8", "help": "1 verify, 2 op, 3 stack, 4 div0, 5 index, 6 steps, 7 argument" },
+        { "name": "faultPc", "at": 10, "type": "u16" },
+        { "name": "faultHandler", "at": 12, "type": "u8" },
+        { "name": "vm", "at": 13, "type": "u8", "help": "VM version (2: builtins 27..31, stored setup)" },
+        { "name": "codeMax", "at": 14, "type": "u16", "unit": "B", "help": "VM 1 / 2: the program + setup sector (2032); VM 3: the program store's room for one program + setup" },
+        { "name": "length", "at": 16, "type": "u16", "unit": "B" },
+        { "name": "crc", "at": 18, "type": "u32" },
+        { "name": "vars", "at": 22, "type": "u8" },
+        { "name": "stack", "at": 23, "type": "u8" },
+        { "name": "passSteps", "at": 24, "type": "u16" },
+        { "name": "handlers", "at": 26, "type": "u8" },
+        { "name": "timers", "at": 27, "type": "u8" },
+        { "name": "saved", "at": 28, "type": "bool", "bit": 0 },
+        { "name": "dropped", "at": 29, "type": "u16" },
+        { "name": "runs", "at": 31, "type": "u32" },
+        { "name": "srcLength", "at": 35, "type": "u16", "unit": "B" },
+        { "name": "srcFormat", "at": 37, "type": "u8", "help": "kind (1 kbcode, 2 rules, 3 blocks) | codec << 4 (0 raw, 1 LZSS)" },
+        { "name": "progMax", "at": 38, "type": "u16", "unit": "B", "help": "VM 3: program bytes the verifier takes (7936)" } ] }
+  ],
+  "tables": [
+    { "id": "scriptProgram", "frame": "host", "write": [237, 2, "$n", "$offLo", "$offHi"], "read": [237, 6, "$n", "$offLo", "$offHi"],
+      "data": 8, "perPage": 56, "record": 1, "count": 10208, "needs": "script",
+      "fields": [ { "name": "byte", "at": 0, "type": "u8" } ],
+      "note": "the code area: the program, then the stored setup at [length]. WRITE only while STATUS says loading (after scriptBegin), in order from 0; then scriptCommit. VM 1 / 2: one 2 KB flash sector (0x08025000, 2032 B), erased by a firmware update. VM 3: the program store at 0x08038000 (28 KB, wear-levelled, kept by a firmware update), program + setup up to STATUS codeMax (10,208 B on 2755) (docs/SCRIPT-VM.md)." }
+  ],
+  "commands": [
+    { "id": "scriptBegin", "frame": "host", "bytes": [237, 1] },
+    { "id": "scriptBeginWarm", "frame": "host", "bytes": [237, 1, 1, "$totalLo", "$totalHi"],
+      "note": "VM 5: BEGIN [2] bit0 warm (a sequence load): the rule walker keeps its state and what it holds when the new program has the same rule table" },
+    { "id": "scriptBeginSized", "frame": "host", "bytes": [237, 1, 0, "$totalLo", "$totalHi"],
+      "note": "VM 3: BEGIN with the program + setup bytes to come, so the store reserves just that (older VMs ignore [3..4])" },
+    { "id": "scriptCommit", "frame": "host", "bytes": [237, 3, "$save", "$lenLo", "$lenHi", "$srcLo", "$srcHi"],
+      "note": "data: CRC-32 of the program u32 at [8], the stored setup's format at [12] ([7] is the checksum)" },
+    { "id": "scriptStop", "frame": "host", "bytes": [237, 4] },
+    { "id": "scriptStart", "frame": "host", "bytes": [237, 5] },
+    { "id": "scriptVars", "frame": "host", "bytes": [237, 7, "$n", "$start"] }
+  ]
+}

@@ -60,6 +60,7 @@ function gameIndex(v) {
 }
 
 module.exports = {
+  description: 'Game mode on the keyboard (Fn + Ctrl + G) and its 10 on-board games, played on the keys and lights. Needs the open firmware built with games.',
   name: 'Games',
   GAMES, parseState, formatScore,
 

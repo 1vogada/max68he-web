@@ -5,16 +5,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { createConnection, isDeviceError } = require('../connection');
-const { slotName, textToSteps, describeSteps, FUNCTIONS, USAGE } = require('../keys');
+const { slotName, FUNCTIONS, USAGE } = require('../keys');
 const { AnalogEngine, PRESET_WASD, TARGETS, CURVES, CURVE_PRESETS } = require('../analog');
 const P = require('../protocol');
-const { loadPlugins } = require('../plugins');
+const features = require('../features');
 const flasher = require('../flasher');
 const uiPrefs = require('../ui-prefs');
 const { profileRoutes } = require('./profile-routes');
-const { MAX_ACTUATION_MM } = require('../limits');
 const models = require('../models');
-const { httpError, switchSettings, slotList, lightingChanges, intIn, keyValue, rgbList } = require('./validate');
+const { httpError, intIn } = require('./validate');
 
 const PORT = Number(process.argv[2] || process.env.PORT || 6868);
 const STATIC = path.join(__dirname, '..', '..', 'web');
@@ -173,123 +172,6 @@ async function state() {
 }
 
 const ROUTES = {
-  'POST /api/remap': async (body) => {
-    const k = await keyboard();
-    const slot = intIn(body.slot, 0, 127, 'slot');
-    const fnl = /^fn([234])$/.exec(body.layer ?? '');
-    if (fnl) {
-      if (!(await k.getCaps()).features.includes('fnLayers')) throw httpError(400, 'Fn layers 2-4 need a newer open firmware');
-      const got = await k.setFnLayerKey(Number(fnl[1]), slot, keyValue(body.value));
-      return { slot, layer: body.layer, name: slotName(got), state: await state() };
-    }
-    const user = /^l([123])$/.exec(body.layer ?? '');
-    if (user) {
-      if (!k.info.custom) throw httpError(400, 'layers need the open firmware');
-      const got = await k.setLayerKey(Number(user[1]), slot, keyValue(body.value));
-      return { slot, layer: body.layer, name: slotName(got), state: await state() };
-    }
-    const layer = body.layer === 'fn' ? 'fn' : 'base';
-    const got = await k.setKey(slot, keyValue(body.value), { layer });
-    return { slot, layer, name: slotName(got), state: await state() };
-  },
-  'POST /api/texts': async () => {
-    const k = await keyboard();
-    if (!k.info.custom || !(await k.getCaps()).features.includes('textKeys')) throw httpError(400, 'text keys need a newer open firmware');
-    return { texts: await k.getTexts(), max: P.TEXT_MAX_LEN };
-  },
-  'POST /api/text/set': async (body) => {
-    const k = await keyboard();
-    const index = intIn(body.index, 0, P.TEXT_COUNT - 1, 'index');
-    try {
-      return { index, text: await k.setText(index, String(body.text ?? '')) };
-    } catch (e) {
-      throw e.status ? e : httpError(400, e.message);
-    }
-  },
-  'POST /api/stats': async () => {
-    const k = await keyboard();
-    if (!k.info.custom || (await k.getCaps()).api < 2) throw httpError(400, 'needs the open firmware (stats build)');
-    return k.getPressCounts();
-  },
-  'POST /api/stats/reset': async () => (await keyboard()).resetPressCounts(),
-  'POST /api/fw-options': async (body) => {
-    const k = await keyboard();
-    if (!k.info.custom) throw httpError(400, 'needs the open firmware');
-    const c = {};
-    for (const key of ['capsIndicator', 'statusGuide', 'layerIndicator', 'fnHold', 'perf']) if (body[key] !== undefined) c[key] = Boolean(body[key]);
-    if (body.snapMode !== undefined) c.snapMode = String(body.snapMode);
-    for (const [key, list] of [['unicode', P.UNICODE_MODES], ['textTyping', P.TEXT_TYPING_MODES]]) if (body[key] !== undefined) {
-      if (!list.includes(body[key])) throw httpError(400, `${key} is ${list.join(', ')}`);
-      c[key] = body[key];
-    }
-    if (body.idleMinutes !== undefined) c.idleMinutes = intIn(body.idleMinutes, 0, 255, 'idleMinutes');
-    if (body.compatMode !== undefined) c.compatMode = Boolean(body.compatMode);
-    if (body.releaseDebounceMs !== undefined) c.releaseDebounceMs = intIn(body.releaseDebounceMs, 0, P.RELEASE_DEBOUNCE_MAX, 'releaseDebounceMs');
-    if (body.dimMinutes !== undefined) c.dimMinutes = intIn(body.dimMinutes, 0, 255, 'dimMinutes');
-    if (body.dimPercent !== undefined) c.dimPercent = intIn(body.dimPercent, 0, 100, 'dimPercent');
-    if (body.holdBar !== undefined) c.holdBar = Boolean(body.holdBar);
-    for (const key of ['capsColor', 'holdBarColor', 'holdBarEscColor']) if (body[key] !== undefined) {
-      if (!/^#?[0-9a-f]{6}$/i.test(String(body[key]))) throw httpError(400, `${key} is rrggbb`);
-      const v = parseInt(String(body[key]).replace('#', ''), 16);
-      c[key] = [v >> 16, (v >> 8) & 0xff, v & 0xff];
-    }
-    // modeFlash: [{ mode: 1..3, enter?, enterColor?: 'rrggbb' | [r,g,b], leave?, leaveColor? }] (only the modes that change;
-    // setFirmwareOptions checks the rest: caps 'modeFlash', 44 option bytes, no black)
-    if (body.modeFlash !== undefined) {
-      if (!Array.isArray(body.modeFlash)) throw httpError(400, 'modeFlash is a list of { mode, enter?, enterColor?, leave?, leaveColor? }');
-      c.modeFlash = body.modeFlash.map((e) => {
-        if (!e || typeof e !== 'object') throw httpError(400, 'modeFlash entries are { mode, enter?, enterColor?, leave?, leaveColor? }');
-        const out = { ...e };
-        for (const key of ['enterColor', 'leaveColor']) if (typeof e[key] === 'string') {
-          if (!/^#?[0-9a-f]{6}$/i.test(e[key])) throw httpError(400, `modeFlash ${key} is rrggbb`);
-          const v = parseInt(e[key].replace('#', ''), 16);
-          out[key] = [v >> 16, (v >> 8) & 0xff, v & 0xff];
-        }
-        return out;
-      });
-    }
-    try {
-      return { fwOptions: await k.setFirmwareOptions(c) };
-    } catch (e) {
-      throw httpError(400, e.message);
-    }
-  },
-  'POST /api/fw-reset': async (body) => {
-    if (body.confirm !== 'reset all') throw httpError(400, 'confirm with { confirm: "reset all" }');
-    const k = await keyboard();
-    if (!k.info.custom) throw httpError(400, 'needs the open firmware');
-    await k.factoryReset();
-    await new Promise((r) => setTimeout(r, 300));   // the board reseeds its keymaps in the next loop passes
-    return { reset: true, state: await state() };
-  },
-  'POST /api/polling': async (body) => {
-    if (![8000, 4000, 2000, 1000, 500, 250, 125].includes(body.hz)) throw httpError(400, 'unsupported polling rate');
-    return { pollingRateHz: await (await keyboard()).setReportRate(body.hz) };
-  },
-  'POST /api/macro/get': async (body) => {
-    const m = await (await keyboard()).getMacro(intIn(body.index, 0, 15, 'index'));
-    return m ? { ...m, text: describeSteps(m.steps) } : { unreadable: true };
-  },
-  'POST /api/macro/set': async (body) => {
-    const index = intIn(body.index, 0, 15, 'index');
-    if (typeof body.text !== 'string' || !body.text.length || body.text.length > 60) throw httpError(400, 'text is 1..60 characters');
-    let steps;
-    try { steps = textToSteps(body.text, intIn(body.delayMs ?? 15, 1, 1000, 'delayMs')); } catch (e) { throw httpError(400, e.message); }
-    const m = await (await keyboard()).setMacro(index, steps, intIn(body.repeat ?? 1, 1, 100, 'repeat'));
-    return m ? { ...m, text: describeSteps(m.steps) } : { stored: true, unreadable: true };
-  },
-  'POST /api/options/get': async () => (await keyboard()).getOptions(),
-  'POST /api/options/set': async (body) => {
-    const c = {};
-    if (body.antiMistouch !== undefined) c.antiMistouch = Boolean(body.antiMistouch);
-    if (body.wasdSwap !== undefined) c.wasdSwap = Boolean(body.wasdSwap);
-    if (body.rtStability !== undefined) {
-      if (![0, 25, 50, 75, 100, 125].includes(body.rtStability)) throw httpError(400, 'rtStability is 0..125 in steps of 25');
-      c.rtStability = body.rtStability;
-    }
-    if (!Object.keys(c).length) throw httpError(400, 'nothing to change');
-    return (await keyboard()).setOptions(c);
-  },
   // cheap check that the keyboard still answers (the page's connection status)
   'POST /api/ping': async () => { await (await keyboard()).getProfile(); return { ok: true }; },
 
@@ -315,9 +197,6 @@ const ROUTES = {
     return state();
   },
 
-  // per-key calibration (open firmware): status / start / finish / cancel / reset, and the spans
-  'POST /api/calibration': async (body) => (await keyboard()).calibration(String(body.action ?? 'status')),
-  'POST /api/scan-stats': async () => (await keyboard()).getScanStats(1000),
   // live rates for the header: one read, rates over the time since the previous call
   'POST /api/scan-rate': async () => {
     const k = await keyboard();
@@ -330,7 +209,6 @@ const ROUTES = {
     return { scansPerSec: Math.round(((s.frames - prev.frames) >>> 0) / sec), passesPerSec: Math.round(((s.passes - prev.passes) >>> 0) / sec),
       passAvgUs: s.passAvgUs, background: s.background };
   },
-  'POST /api/calibration/spans': async () => ({ keys: await (await keyboard()).calibrationSpans() }),
 
   // one-click firmware flashing (src/flasher.js): only the listed images
   'GET /api/firmware/images': async () => ({ flasher: flasher.flasherPresent(), images: flasher.listImages(), job: flasher.job }),
@@ -350,38 +228,6 @@ const ROUTES = {
     flasher.flash(id, release, undefined, { open: () => require('../keyboard').Keyboard.open({ key: models.DEFAULT.key }) })
       .catch(() => {}).finally(() => { flashing = false; });
     return { started: true };
-  },
-  'POST /api/advanced/list': async () => ({ keys: await (await keyboard()).getAdvancedKeys() }),
-  'POST /api/advanced/dks': async (body) => (await keyboard()).getDks(intIn(body.slot, 0, 127, 'slot')),
-  'POST /api/advanced/set': async (body) => {
-    const k = await keyboard();
-    const slot = intIn(body.slot, 0, 127, 'slot');
-    switch (body.type) {
-      case 'clear': await k.clearAdvanced(slot); break;
-      case 'snap': await k.setSnap(slot, intIn(body.partner, 0, 127, 'partner')); break;
-      case 'modtap': await k.setModTap(slot, keyValue(body.hold), keyValue(body.tap), intIn(body.holdMs ?? 200, 10, 2550, 'holdMs')); break;
-      case 'toggle': await k.setToggle(slot, keyValue(body.key), Boolean(body.repeat)); break;
-      case 'dks': {
-        if (Array.isArray(body.levels)) {   // multi-level DKS (open firmware 'dksLevels')
-          const levels = body.levels.map((l) => ({ depthMm: Number(l?.depthMm), actions: Array.isArray(l?.actions) ? l.actions : [] }));
-          const gapMm = body.gapMm === undefined ? 0.1 : Number(body.gapMm);
-          await k.setDksLevels(slot, { keys: Array.isArray(body.keys) ? body.keys.map(String) : [], levels, gapMm });
-          break;
-        }
-        if (!Array.isArray(body.bindings) || !body.bindings.length || body.bindings.length > 4) throw httpError(400, '1..4 bindings');
-        const bindings = body.bindings.map((b) => {
-          if (!Array.isArray(b.cells) || b.cells.length !== 4 || b.cells.some((c) => ![0, 1, 2, 3].includes(c))) throw httpError(400, 'cells are four values 0..3');
-          return { key: keyValue(b.key), cells: b.cells };
-        });
-        const first = Number(body.firstPointMm);
-        const second = Number(body.secondPointMm);
-        if (!(first >= 0.1 && second <= MAX_ACTUATION_MM && first < second)) throw httpError(400, `points: 0.1 <= first < second <= ${MAX_ACTUATION_MM} mm`);
-        await k.setDks(slot, { firstPointMm: first, secondPointMm: second, bindings });
-        break;
-      }
-      default: throw httpError(400, 'type is clear, snap, modtap, toggle or dks');
-    }
-    return { keys: await k.getAdvancedKeys(), state: await state() };
   },
   'POST /api/analog/get': async () => ({
     bindings: engine.bindings, settings: engine.settings, targets: TARGETS, curves: Object.keys(CURVES), presets: CURVE_PRESETS,
@@ -410,78 +256,40 @@ const ROUTES = {
   'POST /api/gamepad/board/set': async (body) => {
     const k = await keyboard();
     if (!k.info.custom) throw httpError(400, 'needs the open firmware');
+    // only the USB mode: change just that, never the page's curve / bindings with it
+    if (body.output !== undefined && Object.keys(body).every((x) => x === 'output')) {
+      try { return { board: await k.setBoardGamepad({ output: String(body.output) }) }; } catch (e) { throw httpError(400, e.message); }
+    }
     const cur = await k.getBoardGamepad();
     const want = { ...cur, ...(body.enabled !== undefined && { enabled: Boolean(body.enabled) }),
       ...(body.keysStopTyping !== undefined && { keysStopTyping: Boolean(body.keysStopTyping) }),
       ...(body.mouseSpeed !== undefined && { mouseSpeed: intIn(body.mouseSpeed, 20, 5100, 'mouseSpeed') }) };
     try {
-      return { board: await k.setBoardGamepad(boardGamepadFromEngine(want)) };
+      return { board: await k.setBoardGamepad({ ...boardGamepadFromEngine(want), ...(body.output !== undefined && { output: String(body.output) }) }) };
     } catch (e) {
       throw httpError(400, e.message);
     }
   },
-  'POST /api/custom/mode': async (body) => {
-    const k = await keyboard();
-    const rgb = /^#?[0-9a-f]{6}$/i.test(body.color ?? '') ? (() => { const v = parseInt(body.color.replace('#', ''), 16); return [v >> 16, (v >> 8) & 0xff, v & 0xff]; })() : [0, 0, 0];
-    await k.setCustomMode(String(body.mode), intIn(body.brightness ?? 4, 0, 4, 'brightness'), rgb);
-    return { ok: true };
-  },
-  'POST /api/custom/frame': async (body) => {
-    const k = await keyboard();
-    if (!Array.isArray(body.rgb) || !body.rgb.length || body.rgb.length > 128
-      || !body.rgb.every((c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255))) {
-      throw httpError(400, 'rgb is up to 128 [r, g, b] triples');
-    }
-    k.sendLiveFrame(body.rgb);
-    return { ok: true };
-  },
-  'POST /api/export': async () => (await keyboard()).exportProfile(),
-  'POST /api/import': async (body) => {
-    const k = await keyboard();
-    try {
-      const r = await k.importProfile(body);
-      return { ...r, state: await state() };
-    } catch (e) {
-      if (e.message.startsWith('not a valid backup')) throw httpError(400, e.message);
-      throw e;
-    }
-  },
-  'POST /api/picture': async (body) => {
-    const k = await keyboard();
-    const picture = intIn(body.picture, 0, 4, 'picture');
-    await k.setPicture(picture, rgbList(body.colors));
-    return { lighting: body.show === false ? await k.getLighting() : await k.showPicture(picture) };
-  },
   'GET /api/state': () => state(),
-  'POST /api/switches': async (body) => {
-    const k = await keyboard();
-    await k.setAllSwitches(switchSettings(body), slotList(body.slots));
-    return { switches: await k.getSwitches() };
-  },
-  'POST /api/lighting': async (body) => ({ lighting: await (await keyboard()).setLighting(lightingChanges(body)) }),
-  'POST /api/profile': async (body) => {
-    if (![0, 1, 2, 3].includes(body.profile)) throw httpError(400, 'profile must be 0..3');
-    const k = await keyboard();
-    await k.setProfile(body.profile);
-    return state();
-  },
 };
 
 // optional features (plugins/<name>/): their API routes and web files
-const PLUGINS = loadPlugins();
-for (const p of PLUGINS) Object.assign(ROUTES, p.routes?.({ keyboard, httpError, intIn }) ?? {});
+const PLUGINS = features.pluginFeatures();
 Object.assign(ROUTES, uiPrefs.routes());      // GET / POST /api/ui-prefs (config/ui.json)
 // My profiles: names, saved library, swap, app-linked switching (profile-routes.js)
 const myProfiles = profileRoutes({ keyboard, conn, drop, isDeviceError, isFlashing: () => flashing, state, httpError });
 Object.assign(ROUTES, myProfiles.routes);
-Object.assign(ROUTES, require('./remap-routes').remapRoutes({ keyboard, state, httpError, intIn, keyValue, slotName }));   // POST /api/remap/batch
-Object.assign(ROUTES, require('./sequence-routes').sequenceRoutes({ keyboard, httpError }));   // /api/sequence/play|stop|status|preview
-Object.assign(ROUTES, require('./key-action-routes').keyActionRoutes({ keyboard, httpError }));
-Object.assign(ROUTES, require('./key-blocks-routes').keyBlocksRoutes({ httpError }));   // /api/key-blocks: the Blocks workspace (config/key-blocks.json)   // /api/key-actions (GET ?key=, POST, DELETE, preview, batch), /api/modes
+Object.assign(ROUTES, require('./key-blocks-routes').keyBlocksRoutes({ httpError, keyboard }));   // /api/key-blocks: the Blocks workspace (with the program on the keyboard; config/key-blocks.json as cache)
 Object.assign(ROUTES, require('./kbcode-routes').kbcodeRoutes({ keyboard, httpError }));   // /api/kbcode/check|apply|docs (docs/KBCODE.md)
 Object.assign(ROUTES, require('./fw-builder-routes').fwBuilderRoutes());   // /api/firmware/features|size|build (src/fw-builder.js)
-Object.assign(ROUTES, require('./assistant-routes').assistantRoutes({ conn }));   // /api/assistant: the Assistant page, Settings > AI assistant
-ROUTES['GET /api/plugins'] =async () => PLUGINS.map((p) => ({ name: p.name ?? p.id, scripts: p.scripts, styles: p.styles }));
+Object.assign(ROUTES, require('./assistant-routes').assistantRoutes({ conn, mcpHost: { profilesChanged: () => myProfiles.sync(),
+  selectKeyboard: (key) => ROUTES['POST /api/keyboard']({ key }), selectedKeyboard: () => conn.current?.model?.key ?? selected ?? null } }));   // /api/assistant: the Assistant page, Settings > AI assistant
+// feature folders (src/features/) and plugins: their routes, through the registry
+for (const [key, h] of Object.entries(features.routes({ keyboard, httpError, intIn, state, conn }))) {
+  if (ROUTES[key]) throw new Error(`route ${key} is defined twice`);
+  ROUTES[key] = h;
+}
+ROUTES['GET /api/plugins'] = async () => PLUGINS.map((p) => ({ name: p.name ?? p.id, scripts: p.scripts, styles: p.styles }));
 
 function readBody(req) {
   return new Promise((resolve, reject) => {

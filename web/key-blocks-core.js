@@ -14,6 +14,7 @@
   const GL = typeof module !== 'undefined' ? require('./glide-core') : window.App.glide;
 
   const MAX_RULES = 6, MAX_HELD = 3, MAX_CONDITIONS = 15, MAX_MODES = 3, NOT_HELD_ENGINE = 5;   // MAX_HELD: held + not held
+  const TEXT_ENGINE = 7, TEXT_BYTES = 119;   // do: { text } (type a string): key action engine 7; a text key holds 119 bytes
   const TRIGGERS = ['press', 'release', 'tap', 'hold', 'down', 'up'];
   const DIRS = ['up', 'down', 'left', 'right', 'wheelUp', 'wheelDown'];
   const CURVES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'sine', 'expo', 'smooth'];
@@ -50,6 +51,7 @@
     if ('mouseKeys' in d) return 'mouseKeys';
     if ('leaveAllModes' in d) return 'leaveAllModes';
     if ('flash' in d) return 'flash';
+    if ('text' in d) return 'text';
     if ('mode' in d && 'action' in d) return 'mode';
     return KA.outputKind(d);
   }
@@ -71,7 +73,7 @@
   function driverDefaultMode(when, d) {
     const kind = kindOf(d);
     if (kind === 'mouseKeys') return 'while';
-    if (kind === 'flash') return 'press';
+    if (kind === 'flash' || kind === 'text') return 'press';
     if (KA.ONCE.includes(kind)) return 'tap';
     return KA.DEFAULT_MODE[when] ?? 'press';
   }
@@ -81,6 +83,7 @@
     if (kind === 'mode') return ['press', 'tap', ...(d.action === 'enter' && !noWhile ? ['while'] : [])];
     if (kind === 'leaveAllModes') return ['press', 'tap'];
     if (kind === 'flash') return ['press'];
+    if (kind === 'text') return ['press', 'tap'];
     return KA.allowedModes(when, kind);
   }
   const fitMode = (b) => (allowedModes(b.when, b.do).includes(b.mode) ? b.mode
@@ -241,6 +244,12 @@
         if (flashRgb(b.do.flash)?.every((v) => v === 0)) bad(b, 'Black can\'t flash (the keyboard reads it as the default green): pick a colour.');
         if (flash === false) bad(b, 'The hold bar flash needs a newer open firmware on the keyboard (feature "modeFlash"): flash the latest build.');
       }
+      if (kindOf(b.do) === 'text') {
+        const t = b.do.text;
+        if (typeof t === 'string' ? !t.length : !(Number.isInteger(t) && t >= 0 && t < 64)) bad(b, 'Write the text to type.');
+        else if (typeof t === 'string' && new TextEncoder().encode(t).length > TEXT_BYTES) bad(b, `A text is at most ${TEXT_BYTES} bytes (this one has ${new TextEncoder().encode(t).length}).`);
+        if (engine !== undefined && engine < TEXT_ENGINE) bad(b, 'Typing a text needs a newer open firmware on the keyboard (key action engine 7): flash the latest build.');
+      }
       if (kindOf(b.do) === 'mouseKeys') {
         const w = isWheel(b.do.mouseKeys), lo = w ? 0.1 : 10, hi = w ? 25.5 : 2550;
         if (!(b.do.start >= lo && b.do.max <= hi && b.do.start <= b.do.max)) bad(b, `Speeds must be ${lo} to ${hi} ${w ? 'notches/s' : 'px/s'}, start no faster than max.`);
@@ -299,6 +308,7 @@
     if (!d) return 'nothing yet';
     if (kind === 'mode') return `${d.action} mode ${modeName(modes, d.mode)}${b.mode === 'while' ? ' (only while held)' : ''}`;
     if (kind === 'leaveAllModes') return 'leave every mode';
+    if (kind === 'text') return typeof d.text === 'string' ? `type "${d.text}"` : `type text key ${d.text}`;
     if (kind === 'flash') {
       const n = d.times ?? FLASH.times, c = flashRgb(d.flash);
       return `flash the hold bar ${n} time${n === 1 ? '' : 's'}${c ? ` in ${hexOf(c)}` : ' (green)'}`;
@@ -332,7 +342,7 @@
         .map((b) => `${[...b.held, b.key].map(keyName).join(' + ')} (${trigText(b)})`);
       const on = by('enter'), off = [...by('leave'), ...ready.filter((b) => kindOf(b.do) === 'leaveAllModes').map((b) => `${b.key} (${trigText(b)})`)];
       const head = `Mode ${modeName(modes, m.id)} (layer ${m.id}): ${on.length ? `on with ${andList(on)}` : 'nothing turns it on yet'}; `
-        + `${off.length ? `off with ${andList(off)}` : 'off only with Fn + Esc held 2 s or a reset'}; ${inMode.length} block${inMode.length === 1 ? '' : 's'} work only in it.`;
+        + `${off.length ? `off with ${andList(off)}` : 'off only with Fn + Esc held 2 s or a reset'}; ${inMode.length === 1 ? '1 block works' : `${inMode.length} blocks work`} only in it.`;
       groups.push({ mode: m.id, head, lines: inMode.map((b) => sentence(b, modes)) });
     }
     const rest = ready.filter((b) => !b.modes.length);
@@ -345,14 +355,14 @@
   // for both this is the ceiling the ramp builds up to)
   function speedCurve(d, n = 24) {
     if (byPressure(d)) {
-      const f = GL.glideCurve(d.curve, hasPower(d.curve) ? d.power : undefined);
+      const f = GL.glideCurve(d.curve, d.curve === 'steps' ? d.steps : hasPower(d.curve) ? d.power : undefined, undefined, d.invert);
       const lo = mm1(d.pressFrom ?? MK_PRESS.from), hi = Math.max(mm1(d.pressTo ?? MK_PRESS.to), lo + 0.1);
       return Array.from({ length: n + 1 }, (_, i) => {
         const x = (i / n) * MK_PRESS.maxMm;
         return [x, x < lo ? 0 : d.start + (d.max - d.start) * f(Math.min((x - lo) / (hi - lo), 1))];
       });
     }
-    const f = d.rampMs ? GL.glideCurve(d.curve, hasPower(d.curve) ? d.power : undefined) : () => 1;
+    const f = d.rampMs ? GL.glideCurve(d.curve, d.curve === 'steps' ? d.steps : hasPower(d.curve) ? d.power : undefined, undefined, d.invert) : () => 1;
     const span = Math.max(d.rampMs, 1);
     return Array.from({ length: n + 1 }, (_, i) => {
       const t = (i / n) * span * 1.15;

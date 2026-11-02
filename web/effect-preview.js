@@ -5,7 +5,6 @@
 // (the stock animations are Attack Shark's and not reproduced here).
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
   const DROPLET = 0x42, LIVE = 0x41, USERPIC = 13;
   const TRAVEL_MM = 4.0;                       // firmware depth 1.0 = full_travel_cmm (4 mm)
   const PRESETS = [[255, 0, 0], [255, 128, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255]];
@@ -119,17 +118,15 @@
 
   const sync = () => setTimeout(() => (active() ? start() : stop()), 0);
 
-  function init() {
-    form().mode.addEventListener('change', sync);
-    App.$$('button[data-view]').forEach((b) => b.addEventListener('click', sync));
-    window.addEventListener('resize', () => { if (active()) setTimeout(measure, 200); });
-  }
-
-  App.views.lighting = {
-    init,
+  // pages/lighting.js calls these: bind() once, sync() when the page or its effect changes
+  App.effectPreview = {
+    bind() {
+      form().mode.addEventListener('change', sync);
+      window.addEventListener('resize', () => { if (active()) setTimeout(measure, 200); });
+    },
+    sync,
     // the preview loop owns the key colours while it runs
     paint: (slot, el) => { if (!active()) return false; App.$('.val', el).textContent = ''; return true; },
     simulate: onDepth,    // for testing without a hand on the keys
-    selection: sync,
   };
 })();

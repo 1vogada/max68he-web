@@ -2,42 +2,42 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-const MODES = [
-  [1, 'Static'], [2, 'Breathing'], [3, 'Spectrum', { noColour: true }], [4, 'Wave', ['Right', 'Left', 'Down', 'Up']],
-  [5, 'Ripple'], [6, 'Star dots'], [7, 'Flow', ['Zigzag', 'Spiral']], [8, 'Key shadow'], [9, 'Layers'],
-  [10, 'Sine'], [11, 'Spring', ['Outward', 'Inward']], [12, 'Neon', ['Right', 'Left']], [14, 'Radiant'],
-  [15, 'Loop', ['CCW', 'CW']], [16, 'Colour grid'], [17, 'Snowfall'], [18, 'Meteor'], [19, 'Silent snow'],
-];
-const PRESETS = ['Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Magenta'];
-const BRIGHTNESS = ['lowest', 'low', 'medium', 'high', 'highest'];
-const SPEED = ['slowest', 'slow', 'medium', 'fast', 'fastest'];
-const FULL_TRAVEL_MM = 3.6;
-const SWITCH_FIELDS = ['actuation', 'release', 'rtPress', 'rtRelease', 'deadZone'];
-const SELECTING = ['actuation', 'rt', 'keymap', 'fn', 'layers', 'advanced', 'analog'];   // pages that select keys
 
-const st = { keys: [], switches: [], lighting: null, profile: 0, selected: new Set(), view: 'actuation', dirty: new Set(),
+const st = { keys: [], switches: [], lighting: null, profile: 0, selected: new Set(), view: 'actuation',
   fn: new Map(), pollingRateHz: null, functions: [], features: [] };
 const keyEls = new Map(); // slot -> element
-// Feature modules register per-view hooks in App.views[view]: init, paint, keyDown, keyDrag, selection.
+const FULL_TRAVEL_MM = 3.6;
+// Pages are objects (web/ui/page.js, App.page.define); their board hooks are in App.views[view]: paint, keyDown, keyDrag, selection.
 const view = () => window.App?.views?.[st.view];
 
 // ---- api and connection ----------------------------------------------------------
 
 let connected = null;
 
-async function api(method, url, body) {
+// Every request is logged (web/log.js): writes as "[apply] <page>: <what> -> ok (ms)", reads at debug
+// level, failures with the reason. opts.page names the action when the open page is not the one doing it.
+async function api(method, url, body, opts = {}) {
   let res;
+  const t0 = performance.now();
+  const done = (ok, error, status) => App.log?.request({ method, url, body, ok, error, status, ms: Math.round(performance.now() - t0),
+    page: opts.page ?? (pages.has(st.view) ? pages.title(st.view) : ''), nameOf: (s) => st.keys.find((k) => k.slot === s)?.name });
   try {
     res = await fetch(url, {
       method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body),
     });
   } catch {
     setConnected(false, 'The web UI server is not running.');
+    done(false, 'the web UI server is not running');
     throw new Error('Lost contact with the web UI server');
   }
   const data = await res.json().catch(() => ({}));
   if (res.status >= 500 && url !== '/api/ping') checkConnection();
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) {
+    const why = data.error || res.statusText || `HTTP ${res.status}`;
+    done(false, why, res.status);
+    throw Object.assign(new Error(why), { status: res.status });
+  }
+  done(true);
   return data;
 }
 
@@ -67,7 +67,9 @@ function setConnected(ok, why = '') {
   if (!ok) pingTimer = setInterval(checkConnection, 3000);   // reconnects on its own once it is back
 }
 
-function toast(msg, err = false) {
+// every toast is also a console line: what just happened, or why it failed
+function toast(msg, err = false, log = true) {
+  if (log) App.log?.(err ? 'error' : 'done', msg, undefined, err ? 'warn' : 'info');
   const t = $('#toast');
   t.textContent = msg;
   t.className = `show${err ? ' err' : ''}`;
@@ -76,16 +78,20 @@ function toast(msg, err = false) {
 }
 
 // Runs fn with el dimmed. A failure stays visible in el's panel until the next success.
+// Returns true when fn finished (callers that go on afterwards check it).
 async function busy(el, label, fn) {
   el.classList.add('busy');
-  if (label) toast(label);
+  el.setAttribute('aria-busy', 'true');
+  if (label) { toast(label, false, false); App.log.debug('busy', label); }
   try {
     await fn();
     App.ui.showError(el, null);
+    return true;
   } catch (e) {
     toast(e.message, true);
     App.ui.showError(el, e.message);
-  } finally { el.classList.remove('busy'); }
+    return false;
+  } finally { el.classList.remove('busy'); el.removeAttribute('aria-busy'); }
 }
 
 const fwText = () => (st.info ? `${st.info.firmware.slice(0, -2)}.${st.info.firmware.slice(-2)}` : '');
@@ -151,17 +157,11 @@ function paintKeys() {
     el.classList.remove('partner');
     const val = $('.val', el);
     val.title = ''; $('.bar', el).style.width = '0';
-    if (view()?.paint?.(slot, el)) continue; // a feature module drew this key
+    if (view()?.paint?.(slot, el)) continue; // the page drew this key (pages/switches.js…)
     el.style.color = '';
-    if (st.view === 'actuation') val.textContent = s.actuation.toFixed(2);
-    else if (st.view === 'rt') val.textContent = s.rapidTrigger ? `${s.rtPress.toFixed(2)}/${s.rtRelease.toFixed(2)}` : 'off';
-    else val.textContent = '';
+    val.textContent = '';
     el.style.background = 'var(--cap)';
-    // Value bar: length = actuation depth, so shallow keys show a short bar.
-    const bar = $('.bar', el);
-    bar.style.width = ['actuation', 'rt'].includes(st.view) ? `${Math.min(s.actuation / 3.4, 1) * 100}%` : '0';
-    bar.classList.toggle('off', st.view === 'rt' && !s.rapidTrigger);
-    $('.mark', el).style.top = `${(s.actuation / FULL_TRAVEL_MM) * 100}%`;
+    $('.mark', el).style.top = `${(s.actuation / FULL_TRAVEL_MM) * 100}%`;   // the actuation line (Analog view)
   }
   $('#keyboard').classList.toggle('view-travel', st.view === 'travel');
 }
@@ -174,7 +174,7 @@ function bindSelection(kbEl) {
     if (!el) return;
     const slot = Number(el.dataset.slot);
     if (view()?.keyDown?.(slot, e)) { painting = 'module'; return; }
-    if (!view()?.multiSelect && !['actuation', 'rt'].includes(st.view)) return;
+    if (!view()?.multiSelect && App.page.get(st.view)?.selects !== 'many') return;
     painting = !st.selected.has(slot);
     setSelected(slot, painting);
   };
@@ -193,207 +193,9 @@ function setSelected(slot, on) {
   onSelectionChange();
 }
 
-function pick(kind) {
-  st.selected.clear();
-  if (kind !== 'none') {
-    for (const [slot, el] of keyEls) {
-      if (kind === 'all' || window.GROUPS[kind](el.dataset.name)) st.selected.add(slot);
-    }
-  }
-  onSelectionChange();
-}
-
 function onSelectionChange() {
   paintKeys();
-  const n = st.selected.size;
-  $('#sel-count').textContent = n === 1 ? '1 key selected' : `${n} keys selected`;
-  fillSwitchForm();
   view()?.selection?.();
-}
-
-// ---- switches form ----------------------------------------------------------
-// Edits stay while the selection changes; Save writes them to every selected key.
-
-let switchTracker;
-const mmText = (v) => `${Number(v).toFixed(2)} mm`;
-
-function fillSwitchForm() {
-  const f = $('#switch-form');
-  const slots = [...st.selected].filter((s) => st.switches[s]);
-  for (const name of SWITCH_FIELDS) {
-    const out = $(`output[data-for=${name}]`, f);
-    const label = f.elements[name].closest('label');
-    label.classList.toggle('changed', st.dirty.has(name));
-    if (st.dirty.has(name)) { out.textContent = mmText(f.elements[name].value); continue; }
-    const vals = [...new Set(slots.map((s) => st.switches[s][name]))];
-    if (vals.length) f.elements[name].value = vals[0];
-    out.textContent = !vals.length ? '–' : vals.length > 1 ? 'mixed' : mmText(vals[0]);
-    label.classList.toggle('mixed', vals.length > 1);
-  }
-  for (const name of ['rapidTrigger', 'continuousRt']) {
-    const el = f.elements[name];
-    el.closest('label').classList.toggle('changed', st.dirty.has(name));
-    if (st.dirty.has(name)) continue;
-    const vals = [...new Set(slots.map((s) => Boolean(st.switches[s][name])))];
-    el.checked = vals[0] ?? false;
-    el.indeterminate = vals.length > 1;
-  }
-  switchTracker?.setReady(slots.length > 0, 'Select keys on the board to change them.');
-  $('#switch-note').textContent = slots.length
-    ? `Changes apply to the ${slots.length === 1 ? 'selected key' : `${slots.length} selected keys`}.` : 'Select keys on the board (drag across keys to select many, or use the quick picks).';
-}
-
-function bindSwitchForm() {
-  const f = $('#switch-form');
-  f.addEventListener('input', (e) => {
-    const { name, value, type } = e.target;
-    if (!name) return;
-    st.dirty.add(name);
-    e.target.indeterminate = false;
-    e.target.closest('label').classList.add('changed');
-    e.target.closest('label').classList.remove('mixed');
-    if (type === 'range') $(`output[data-for=${name}]`, f).textContent = mmText(value);
-  });
-  // writes [slot, values] pairs, keys with the same values in one request (undo / redo)
-  async function writeSwitches(pairs) {
-    const groups = new Map();
-    for (const [slot, v] of pairs) {
-      const k = JSON.stringify(v);
-      if (!groups.has(k)) groups.set(k, { ...v, slots: [] });
-      groups.get(k).slots.push(slot);
-    }
-    for (const body of groups.values()) st.switches = (await api('POST', '/api/switches', body)).switches;
-    switchTracker.clear();
-    st.dirty.clear();
-    paintKeys();
-    fillSwitchForm();
-  }
-  switchTracker = App.ui.track(f, {
-    async save() {
-      const body = { slots: [...st.selected] };
-      for (const name of st.dirty) {
-        body[name] = f.elements[name].type === 'checkbox' ? f.elements[name].checked : Number(f.elements[name].value);
-      }
-      const fields = Object.keys(body).filter((k) => k !== 'slots');
-      const pick = (src) => Object.fromEntries(fields.map((k) => [k, src?.[k]]));
-      const before = body.slots.map((s) => [s, pick(st.switches[s])]);
-      st.switches = (await api('POST', '/api/switches', body)).switches;
-      st.dirty.clear();
-      paintKeys();
-      fillSwitchForm();
-      const n = body.slots.length;
-      App.history?.push({ label: `${fields.join(', ')} on ${n} key${n === 1 ? '' : 's'}`,
-        undo: () => writeSwitches(before), redo: () => writeSwitches(body.slots.map((s) => [s, pick(body)])) });
-    },
-    discard() { st.dirty.clear(); fillSwitchForm(); },
-  });
-}
-
-// ---- lighting form ----------------------------------------------------------
-
-let lightTracker;
-
-function fillLightForm(l) {
-  const f = $('#light-form');
-  f.elements.mode.value = l.mode;
-  syncOptionRow(l.option);
-  f.elements.brightness.value = l.brightness;
-  f.elements.speed.value = l.speed;
-  syncLightOutputs();
-  const hex = (v) => v.toString(16).padStart(2, '0');
-  f.elements.color.value = `#${hex(l.r)}${hex(l.g)}${hex(l.b)}`;
-  f.elements.presetColour.value = l.presetColour ?? 0;
-  f.elements.colourKind.value = l.rainbow ? 'rainbow' : l.presetColour !== null ? 'preset' : 'custom';
-}
-
-function syncLightOutputs() {
-  const f = $('#light-form');
-  $('output[data-for=brightness]', f).textContent = BRIGHTNESS[f.elements.brightness.value];
-  $('output[data-for=speed]', f).textContent = SPEED[f.elements.speed.value];
-}
-
-function syncOptionRow(value) {
-  const f = $('#light-form');
-  $('#effect-info').textContent = App.effectInfo?.(Number(f.elements.mode.value), st.info?.custom) ?? '';
-  const mode = MODES.find((m) => m[0] === Number(f.elements.mode.value));
-  const opts = Array.isArray(mode?.[2]) ? mode[2] : null;
-  $('#option-row').hidden = !opts;
-  f.elements.option.innerHTML = '';
-  (opts || []).forEach((label, i) => f.elements.option.add(new Option(label, i)));
-  if (opts) f.elements.option.value = Math.min(value ?? 0, opts.length - 1);
-}
-
-// preset buttons (effect-presets.js): only effects this firmware offers; a click fills the form
-function drawLightPresets() {
-  const f = $('#light-form');
-  const formColour = () => { const v = parseInt(f.elements.color.value.slice(1), 16); return { r: v >> 16, g: (v >> 8) & 255, b: v & 255 }; };
-  App.effectPresets?.render($('#light-presets'), [...f.elements.mode.options].map((o) => o.value), formColour,
-    (l) => { fillLightForm(l); lightTracker.mark(); });
-}
-
-function bindLightForm() {
-  const f = $('#light-form');
-  const builtIn = Object.assign(document.createElement('optgroup'), { label: 'Built-in effects' });
-  MODES.forEach(([n, label]) => builtIn.append(new Option(label, n)));
-  f.elements.mode.append(builtIn);
-  PRESETS.forEach((label, i) => f.elements.presetColour.add(new Option(label, i)));
-  f.elements.mode.addEventListener('change', () => syncOptionRow(0));
-  f.addEventListener('input', (e) => {
-    if (['brightness', 'speed'].includes(e.target.name)) syncLightOutputs();
-    if (e.target.name === 'color') f.elements.colourKind.value = 'custom';
-    if (e.target.name === 'presetColour') f.elements.colourKind.value = 'preset';
-  });
-  App.recentColours?.mount($('.colours', f), f.elements.color, 'light');
-  drawLightPresets();
-  window.addEventListener('statechange', drawLightPresets);   // open-firmware effects arrive with the state
-  lightTracker = App.ui.track(f, {
-    note: 'The keys above preview it; the keyboard shows it after Save.',
-    async save() {
-      const body = {
-        mode: Number(f.elements.mode.value),
-        brightness: Number(f.elements.brightness.value),
-        speed: Number(f.elements.speed.value),
-        option: $('#option-row').hidden ? 0 : Number(f.elements.option.value),
-      };
-      const kind = f.elements.colourKind.value;
-      if (kind === 'rainbow') body.rainbow = true;
-      else if (kind === 'preset') body.presetColour = Number(f.elements.presetColour.value);
-      else body.color = f.elements.color.value.slice(1);
-      const before = st.lighting;
-      st.lighting = (await api('POST', '/api/lighting', body)).lighting;
-      if (body.color) App.recentColours?.push('light', `#${body.color}`);
-      fillLightForm(st.lighting);
-      // undo / redo send a lighting state as a full request again
-      const asBody = (l) => ({ mode: l.mode, brightness: l.brightness, speed: l.speed, option: l.option,
-        ...(l.rainbow ? { rainbow: true } : l.presetColour !== null && l.presetColour !== undefined ? { presetColour: l.presetColour }
-          : { color: [l.r, l.g, l.b].map((v) => v.toString(16).padStart(2, '0')).join('') }) });
-      const write = async (b) => { st.lighting = (await api('POST', '/api/lighting', b)).lighting; fillLightForm(st.lighting); lightTracker.clear(); };
-      if (before) App.history?.push({ label: 'lighting', undo: () => write(asBody(before)), redo: () => write(body) });
-    },
-    discard() { fillLightForm(st.lighting); },
-  });
-}
-
-// ---- live travel ------------------------------------------------------------
-
-let travelSource = null;
-
-function setTravel(on) {
-  if (travelSource) { travelSource.close(); travelSource = null; }
-  for (const el of keyEls.values()) { $('.fill', el).style.height = '0'; el.classList.remove('down'); }
-  if (!on) return;
-  travelSource = new EventSource('/api/travel');
-  travelSource.onmessage = (e) => {
-    const { slot, mm } = JSON.parse(e.data);
-    const el = keyEls.get(slot);
-    if (!el) return;
-    $('.fill', el).style.height = `${Math.min(mm / FULL_TRAVEL_MM, 1) * 100}%`;
-    $('.val', el).textContent = mm ? mm.toFixed(2) : '';
-    el.classList.toggle('down', mm >= (st.switches[slot]?.actuation ?? Infinity));
-  };
-  travelSource.addEventListener('error', (e) => {
-    if (e.data) toast(`Live depth: ${JSON.parse(e.data)}`, true);
-  });
 }
 
 // ---- header -----------------------------------------------------------------
@@ -409,7 +211,7 @@ function drawProfiles() {
     b.className = p === st.profile ? 'on' : '';
     b.setAttribute('aria-pressed', p === st.profile);
     b.onclick = () => {
-      if (p === st.profile || !App.ui.confirmLeave()) return;
+      if (p === st.profile || !App.ui.confirmLeave(() => b.onclick())) return;
       busy(box, `Switching to profile ${p + 1}…`, async () => {
         applyState(await api('POST', '/api/profile', { profile: p }));
         toast(`Profile ${p + 1}: every page now shows its settings`);
@@ -417,14 +219,6 @@ function drawProfiles() {
     };
     box.append(b);
   }
-}
-
-// Pages that need the open firmware (data-open-fw, data-api = minimum host API).
-function pageReason(id) {
-  const b = $(`nav button[data-view="${id}"]`);
-  if (!b?.hasAttribute('data-open-fw')) return null;
-  const ok = (st.features ?? []).includes('optionsLayers') && (st.hostApi ?? 0) >= Number(b.dataset.api ?? 1);
-  return ok ? null : App.ui.firmwareReason(b.textContent.trim());
 }
 
 function applyState(s) {
@@ -435,118 +229,218 @@ function applyState(s) {
     openModes: s.openModes ?? {}, features: s.features ?? [], hostApi: s.hostApi ?? 0,
     fnLayers: (s.fnLayers ?? [[], [], []]).map((l) => new Map(l.map((x) => [x.slot, x.name]))) });
   // open-firmware pages stay clickable; the page itself says what it needs
-  $$('nav button[data-open-fw]').forEach((b) => b.classList.toggle('needs-fw', Boolean(pageReason(b.dataset.view))));
-  const modeSel = $('#light-form').elements.mode;
-  $$('optgroup[data-open]', modeSel).forEach((o) => o.remove());
-  if (Object.keys(st.openModes).length) {
-    const g = Object.assign(document.createElement('optgroup'), { label: 'Open firmware effects' });
-    g.dataset.open = 1;
-    Object.entries(st.openModes).forEach(([n, label]) => {
-      g.append(new Option(`${label}${App.isAnalogEffect?.(Number(n)) ? ' (reacts to press depth)' : ''}`, Number(n)));
-    });
-    modeSel.append(g);
-  }
-  App.fillFirmware?.(s.fwOptions);
-  App.fillChoices?.();
-  App.fillDevice?.();
+  drawNav();
   window.LAYOUT = window.LAYOUTS[s.info.model] ?? window.LAYOUTS.max68he;
   $('#model-name').textContent = s.info.modelName ?? 'MAX68HE';
   $('#board').textContent = `${s.info.model === 'x82he' ? '' : 'X68MAX · '}fw ${fwText()}${s.info.custom ? ' (open)' : ''}`;
   window.MemBar?.render($('#mem-bar'), s.memory, s.info.custom);
-  // continuous RT exists only on the open firmware
-  App.ui.gate($('#cont-rt'), s.info.custom ? null : App.ui.firmwareReason('Continuous rapid trigger'));
   setConnected(true);
   drawProfiles();
   drawKeyboard();
-  fillLightForm(s.lighting);
-  lightTracker?.clear();
   onSelectionChange();
   showPage();
-  window.dispatchEvent(new Event('statechange'));   // overview.js redraws its cards
+  for (const p of mountedPages()) { try { p.state(st); } catch (e) { console.error(e); } }
+  window.dispatchEvent(new Event('statechange'));   // every loaded page fills itself from the state
 }
 
-// Views that share a sidebar page (tabs, the Remap layer row) share its title.
-const TITLES = {
-  quick: 'Quick settings', profiles: 'My profiles',
-  actuation: 'Actuation point', rt: 'Rapid trigger', travel: 'Analog view', keymap: 'Remap', fn: 'Remap',
-  layers: 'Remap', stats: 'Key stats',
-  analog: 'Gamepad', wizard: 'Key wizard', advanced: 'Advanced keys', macros: 'Advanced keys', texts: 'Advanced keys', lighting: 'RGB settings', paint: 'RGB settings',
-  fwopts: 'Firmware', features: 'Firmware', updates: 'Firmware',
-  settings: 'General settings', interface: 'Interface',
-};
-
-const HINTS = {
-  actuation: 'How far a key goes down before it types. Select keys on the board (drag across keys to select many, or use the quick picks), set the values below, then Save. A short bar on a key means it fires early.',
-  rt: 'With rapid trigger a key fires again as soon as it moves back up a little, instead of at a fixed point: great for fast repeated presses. Select keys, switch it on, set how far a key must move, then Save. Keys show press / release sensitivity.',
-  travel: 'Press keys: the fill shows how far each key is down, live, and the white line is its actuation point. Nothing here changes settings.',
-  stats: 'How often each key was pressed since the keyboard was plugged in. Stronger colours were pressed more.',
-  analog: 'Turn keys into gamepad sticks, triggers and buttons: the deeper you press, the further the stick moves. Click a key to bind it; press keys to see the controller move.',
-  wizard: 'Per key, say what happens at which depth or after how long it is held: keys, gamepad and mouse. Click a key, pick a starting point and answer the questions.',
-  keymap: 'Click a key to choose what it sends. Highlighted keys send something other than their label.',
-  fn: 'What each key does while Fn is held. There are four Fn layers: on the keyboard Fn + Home / Del / PgUp / PgDn picks which one Fn uses. Keys left empty do what they do without Fn. Click a key to change it.',
-  layers: 'Three extra keymaps you reach with layer keys: put MO1-3 (held) or TG1-3 (switch on and off) on a key in Remap. Keys left empty here do what the layer below does. Click a key to change it.',
-  advanced: 'Give a key extra behaviour: snap tap (two keys cancel each other), mod-tap (one key on tap, another on hold), toggle, or dynamic keystroke (different keys at different depths). Click a key to start.',
-  macros: 'A macro types a piece of text for you. Store it in one of 16 slots here, then put it on a key.',
-  texts: 'Strings the keyboard types by itself when you press a text key, with no app running. Write them here, Save, then put TextN on any key (Remap, an Fn layer or a layer).',
-  lighting: 'Pick an effect and its colour. The keys above preview it as you press them; the keyboard shows it after you Save.',
-  paint: 'Paint keys in your own colours and keep up to five pictures. Click or drag across keys to paint; Save sends the picture to the keyboard and shows it.',
-  quick: 'The settings you change most, at a glance. Click a card to open its page.',
-  profiles: 'The keyboard keeps four profiles on board; the active one is what every page shows and edits. Back one up to a file or load one from a file.',
-  settings: 'Polling rate, keyboard options, key calibration and speed.',
-  fwopts: 'What the open firmware does on its own: indicators, idle lighting, how text keys type, the hold bar and mode flashes. Saved on the keyboard.',
-  features: 'Which parts of the open firmware a custom build has. Switch off what you don\'t use, see what it frees, then build and flash it.',
-  updates: 'Put new firmware on the keyboard, or go back to the stock firmware.',
-  interface: 'How this page looks and which extra pages it shows. Nothing here changes the keyboard.',
-  'wizard:code': 'Describe the keyboard in a short script: keys, actuation, layers, lighting, macros, key actions. Check shows what would change; Apply writes it. Click a key on the board to put its name in the script.',
-};
-
 // ---- pages --------------------------------------------------------------------
+// Pages register with App.page({ id, group, label, … }) (web/pages/index.js, plugins); the nav, the
+// tab row, the title and the hint come from the registrations. A page's files load the first
+// time it opens (script tags, in order); its panels show on it through data-views="<id>".
+
+const pages = window.PageCore.createRegistry();
+
+function page(p) {
+  if (p.schema && !p.files) p = { ...p, files: ['ui/schema-form.js'] };   // App.SchemaPage draws it
+  const e = pages.add(p);
+  pageRules();
+  if (started) drawNav();
+  return e;
+}
+
+// panels listed in data-views show only on those pages; some pages hide the board
+function pageRules() {
+  let css = $('#page-rules');
+  if (!css) document.head.append(css = Object.assign(document.createElement('style'), { id: 'page-rules' }));
+  css.textContent = pages.all().map(({ id, board }) => `body[data-view="${id}"] [data-views]:not([data-views~="${id}"]) { display: none !important; }`
+    + (board ? '' : `\nbody[data-view="${id}"] .board-wrap { display: none; } body[data-view="${id}"] .hint { margin-bottom: 0; }`)).join('\n');
+}
+
+function drawNav() {
+  const nav = $('nav');
+  nav.textContent = '';
+  const on = pages.top(st.view);
+  for (const g of pages.nav()) {
+    nav.append(Object.assign(document.createElement('p'), { className: 'nav-group', textContent: g.group }));
+    for (const e of g.pages) {
+      const b = Object.assign(document.createElement('button'), { type: 'button' });
+      b.innerHTML = '<span class="ico" aria-hidden="true"></span>';
+      b.firstChild.textContent = e.icon;
+      b.append(e.label);
+      b.dataset.view = e.id;
+      b.classList.toggle('on', e.id === on);
+      b.classList.toggle('needs-fw', Boolean(st.info && pageReason(e.id)));
+      b.setAttribute('aria-current', e.id === on ? 'page' : 'false');
+      b.onclick = () => goto(e.id);
+      nav.append(b);
+    }
+  }
+}
+
+// the tab row of a page with tabs (RGB settings, Advanced keys, Firmware…)
+function drawTabs() {
+  const box = $('#page-tabs');
+  const top = pages.get(pages.top(st.view));
+  const ids = top?.tabRow === false ? [] : pages.tabs(st.view);
+  box.hidden = !ids.length;
+  box.setAttribute('aria-label', top?.label ?? '');
+  box.replaceChildren(...ids.map((id) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: pages.get(id).tab });
+    b.dataset.goto = id;
+    return b;
+  }));
+  $$('[data-goto]').forEach((x) => x.classList.toggle('on', x.dataset.goto === st.view));
+}
+
+// Pages that need the open firmware (openFw, api = minimum host API).
+function pageReason(id) {
+  const e = pages.get(id);
+  if (!e?.openFw) return null;
+  const ok = (st.features ?? []).includes('optionsLayers') && (st.hostApi ?? 0) >= Number(e.api ?? 1);
+  return ok ? null : App.ui.firmwareReason(e.label);
+}
 
 function showPage() {
-  $('#hint').textContent = HINTS[`${st.view}:${document.body.dataset.kw}`] ?? HINTS[st.view] ?? '';   // 'wizard:code': a tab's own hint
-  $('#page-title').textContent = TITLES[st.view] ?? st.view;
+  const e = pages.get(st.view);
+  $('#hint').textContent = (typeof e?.hint === 'function' ? e.hint() : e?.hint) ?? '';
+  const title = pages.title(st.view);
+  $('#page-title').textContent = title;
   const model = st.info?.modelName ?? 'MAX68HE';
-  document.title = `${TITLES[st.view] ?? model} · ${model}`;
+  document.title = `${title} · ${model}`;
+}
+
+// A page module puts its markup on the page with App.page.mount(id, html): panels go in the page's
+// slot in .panels (where: 'head' = the title row), slots in nav order, so panels keep their order
+// whichever page loads first.
+function mount(id, html, where = 'panels') {
+  const host = where === 'head' ? $('.stage-head') : $('.panels');
+  const order = pages.all().map((e) => e.id);
+  let slot = $(`:scope > .page-slot[data-slot="${id}"]`, host);
+  if (!slot) {
+    slot = Object.assign(document.createElement('div'), { className: 'page-slot' });
+    slot.dataset.slot = id;
+    const next = [...host.children].find((c) => c.classList.contains('page-slot') && order.indexOf(c.dataset.slot) > order.indexOf(id));
+    host.insertBefore(slot, next ?? null);
+  }
+  slot.insertAdjacentHTML('beforeend', html);
+  return slot;
+}
+
+// ---- page objects (ui/page.js) ----
+const pageObjs = new Map();       // view id -> its Page
+
+// App.page.define('id' | ['view', …], class extends App.Page {…}): the page object draws those views;
+// its board hooks go to App.views; it mounts at once (its module loads on the first visit).
+function define(views, Cls) {
+  views = [].concat(views);
+  const p = new Cls(views);
+  const hooks = {};
+  for (const k of ['paint', 'keyDown', 'keyDrag', 'selection']) if (typeof p[k] === 'function') hooks[k] = (...args) => p[k](...args);
+  if (p.multiSelect) hooks.multiSelect = true;
+  for (const v of views) {
+    pageObjs.set(v, p);
+    if (Object.keys(hooks).length) { App.views = App.views ?? {}; App.views[v] = hooks; }
+  }
+  try { p.mount(); } catch (e) { console.error(`page ${views[0]}:`, e); toast(`${views[0]}: ${e.message}`, true); }
+  return p;
+}
+const mountedPages = () => [...new Set(pageObjs.values())].filter((p) => p.mounted);
+
+// ---- lazy loading ----
+const doneFiles = new Set();      // loaded
+const pageLoads = new Map();      // page id -> Promise (its files loaded, its page defined)
+let loadQueue = Promise.resolve(); // one page loads at a time (files they share load once)
+
+// one <script> / <link> per file, ever (pages and editors share this: Blockly, CodeMirror…)
+const fileLoads = new Map();
+function loadFile(src) {
+  if (!fileLoads.has(src)) fileLoads.set(src, new Promise((resolve, reject) => {
+    const el = src.endsWith('.css')
+      ? Object.assign(document.createElement('link'), { rel: 'stylesheet', href: src })
+      : Object.assign(document.createElement('script'), { src, async: false });
+    el.onload = resolve;
+    el.onerror = () => { fileLoads.delete(src); reject(new Error(`Could not load ${src}${src.startsWith('vendor/') ? ' (run npm install: it copies Blockly and CodeMirror into web/vendor)' : ''}`)); };
+    (src.endsWith('.css') ? document.head : document.body).append(el);
+  }));
+  return fileLoads.get(src);
+}
+// files in order (a library, then what uses it)
+async function loadFiles(list) { for (const f of list) await loadFile(f); }
+
+// a page's files (and the pages it needs), once; its module defines the page, which mounts and gets the state
+async function loadPage(id) {
+  const pid = pages.resolve(id);
+  if (!pid) return;
+  if (!pageLoads.has(pid)) {
+    pageLoads.set(pid, loadQueue = loadQueue.then(async () => {
+      const todo = pages.plan(pid).files.filter((f) => !doneFiles.has(f));
+      for (const f of todo) { await loadFile(f); doneFiles.add(f); }
+      const e = pages.get(pid);
+      if (e.schema && !pageObjs.has(pid)) define(pid, App.SchemaPage);   // a page that is only a schema block
+    }).catch((e) => { pageLoads.delete(pid); toast(e.message, true); }));
+  }
+  return pageLoads.get(pid);
 }
 
 function goto(id) {
-  const b = $(`nav button[data-view="${id}"]`);
-  if (!b || id === st.view) return true;
-  if (!App.ui.confirmLeave()) return false;
+  const to = pages.resolve(id);
+  if (!to) { App.log.warn('ui', `no page "${id}"`); return false; }
+  if (to === st.view) return true;
+  if (!App.ui.confirmLeave(to, () => goto(to))) return false;
   App.ui.closePicker();
-  // a view shown as a tab (data-sub) lights its page's button (data-also)
-  const page = b.hasAttribute('data-sub') ? $$('nav button[data-also]').find((x) => x.dataset.also.split(' ').includes(id)) ?? b : b;
-  $$('nav button[data-view]').forEach((x) => { x.classList.toggle('on', x === page); x.setAttribute('aria-current', x === page ? 'page' : 'false'); });
-  $$('[data-goto]').forEach((x) => x.classList.toggle('on', x.dataset.goto === id));
-  st.view = id;
-  document.body.dataset.view = st.view;
-  setTravel(st.view === 'travel');
+  const was = pageObjs.get(st.view);
+  if (was && was !== pageObjs.get(to) && was.shown) was._hide();
+  st.view = to;
+  document.body.dataset.view = to;
+  App.log.debug('page', to === id ? to : `${id} -> ${to}`);
+  try { history.replaceState(null, '', `#${to}`); } catch { /* file:// or sandboxed */ }
+  drawNav();
+  drawTabs();
   showPage();
-  if (!SELECTING.includes(st.view)) st.selected.clear();                       // this page doesn't select keys
-  else if (!['actuation', 'rt'].includes(st.view) && !view()?.multiSelect && st.selected.size > 1) st.selected.clear();
-  onSelectionChange();
-  window.dispatchEvent(new CustomEvent('pagechange', { detail: id }));
+  const sel = pages.get(to).selects;
+  if (!sel) st.selected.clear();                                      // this page doesn't select keys
+  else if (sel !== 'many' && !view()?.multiSelect && st.selected.size > 1) st.selected.clear();
+  const shown = () => {
+    if (st.view !== to) return;
+    pageObjs.get(to)?._show(to);
+    onSelectionChange();
+    window.dispatchEvent(new CustomEvent('pagechange', { detail: to }));
+  };
+  if (pages.plan(to).files.every((f) => doneFiles.has(f))) shown();   // loaded already: at once, as before
+  else loadPage(to).then(shown);
   return true;
 }
 
-function bindViewButton(b) {
-  b.onclick = () => goto(b.dataset.view);
-}
+
+let started = false;
 
 async function init() {
-  document.body.dataset.view = st.view;
-  Object.values(window.App.views || {}).forEach((v) => v.init?.());
-  bindSwitchForm();
-  bindLightForm();
-  $$('[data-pick]').forEach((b) => { b.onclick = () => pick(b.dataset.pick); });
-  // Only the view buttons: <body> carries data-view too, for the panel CSS.
-  $$('nav button[data-view]').forEach(bindViewButton);
-  $$('[data-goto]').forEach((b) => { b.onclick = () => goto(b.dataset.goto); });
+  started = true;
+  const first = pages.resolve(decodeURIComponent(location.hash.slice(1))) ?? 'actuation';   // #rt opens Rapid trigger
+  st.view = first;
+  document.body.dataset.view = first;
+  // tab rows and links to other pages, also in panels that load later
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-goto]'); if (b) goto(b.dataset.goto); });
+  // a link or a typed #id opens that page (old ids too)
+  window.addEventListener('hashchange', () => { const id = decodeURIComponent(location.hash.slice(1)); if (id) goto(id); });
   $('#reconnect').onclick = () => busy($('#status'), 'Looking for the keyboard…', async () => {
     applyState(await api('GET', '/api/state'));
     toast('Keyboard connected');
   });
+  drawNav();
+  drawTabs();
   showPage();
+  const opened = loadPage(first);
   try {
     applyState(await api('GET', '/api/state'));
   } catch (e) {
@@ -555,10 +449,17 @@ async function init() {
     setConnected(false, e.message);
     toast(e.message, true);
   }
+  opened.then(() => {
+    if (st.view !== first) return;
+    pageObjs.get(first)?._show(first);
+    onSelectionChange();
+    window.dispatchEvent(new CustomEvent('pagechange', { detail: first }));
+  });
   loadKeyboards();
   window.addEventListener('focus', loadKeyboards);   // one plugged in meanwhile
   loadPlugins();
 }
+
 
 // ---- keyboard switcher (shown when more than one supported keyboard is plugged in) ----
 
@@ -570,7 +471,8 @@ async function loadKeyboards() {
   sel.value = r.selected ?? '';
   sel.hidden = r.keyboards.length < 2;
   sel.onchange = async () => {
-    if (!App.ui.confirmLeave()) { sel.value = r.selected ?? ''; return; }
+    const want = sel.value;
+    if (!App.ui.confirmLeave(() => { sel.value = want; sel.onchange(); })) { sel.value = r.selected ?? ''; return; }
     try {
       await api('POST', '/api/keyboard', { key: sel.value });
       location.reload();   // every page reloads its data from the other keyboard
@@ -583,19 +485,11 @@ async function loadKeyboards() {
 
 // ---- plugins (optional features shipped in plugins/<name>/, see src/plugins.js) ----
 
-// A plugin page: nav button after `after`, title and hint; its panels carry data-views="<id>".
+// The plugin call from before App.page; kept for plugins and the web version. Their panels carry
+// data-views="<id>" and are already loaded.
 function addView({ id, label, icon = '•', after, title = label, hint = '', board = true }) {
-  const b = Object.assign(document.createElement('button'), { innerHTML: `<span class="ico">${icon}</span>${label}` });
-  b.dataset.view = id;
-  const ref = after && $(`nav button[data-view="${after}"]`);
-  if (ref) ref.after(b); else $('nav').append(b);
-  bindViewButton(b);
-  TITLES[id] = title; HINTS[id] = hint;
-  const css = document.createElement('style');
-  css.textContent = `body[data-view="${id}"] [data-views]:not([data-views~="${id}"]) { display: none !important; }`
-    + (board ? '' : `body[data-view="${id}"] .board-wrap { display: none; } body[data-view="${id}"] .hint { margin-bottom: 0; }`);
-  document.head.append(css);
-  return b;
+  page({ id, label, icon, after, title, hint, board });
+  return $(`nav button[data-view="${id}"]`);
 }
 
 async function loadPlugins() {
@@ -609,7 +503,9 @@ async function loadPlugins() {
 
 // Shared with the feature modules (keymap.js, paint.js, macros.js…).
 window.App = Object.assign(window.App || {}, {
-  st, keyEls, api, toast, busy, paintKeys, applyState, onSelectionChange, $, $$, addView, goto, pageReason, fwText, drawProfiles, showPage,
+  st, keyEls, api, toast, busy, paintKeys, refreshStatus: () => { if (connected) setConnected(true); }, applyState, onSelectionChange, $, $$, addView, goto, pageReason, fwText, drawProfiles, showPage,
+  page: Object.assign(page, { get: pages.get, resolve: pages.resolve, tabs: pages.tabs, load: loadPage, mount, define, loadFiles, object: (id) => pageObjs.get(pages.resolve(id)), registry: pages }),
 });
 
-init();
+// pages/index.js registers the pages after this file; everything starts once the page is parsed
+document.addEventListener('DOMContentLoaded', init);

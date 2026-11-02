@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const { keepKeyMaps, restoreKeyMaps } = require('./flash-keymaps');
+const { keepScript, restoreScript } = require('./flash-script');
 
 const ROOT = path.join(__dirname, '..');
 const BACKUP_DIR = path.join(ROOT, 'config', 'backups');   // as backup.js (git-ignored)
@@ -155,7 +156,7 @@ async function flash(id, prepare = async () => {}, runner = run,
   if (!img) throw Object.assign(new Error('unknown firmware image'), { status: 400 });
   const { flasher } = config();
   if (!fs.existsSync(flasher) && runner === run) throw Object.assign(new Error(`ry-flash not found at ${flasher}`), { status: 400 });
-  Object.assign(job, { running: true, log: [], ok: null, error: null, outcome: null, inUpdater: false, image: img.name, startedAt: new Date().toISOString(), keyMaps: null });
+  Object.assign(job, { running: true, log: [], ok: null, error: null, outcome: null, inUpdater: false, image: img.name, startedAt: new Date().toISOString(), keyMaps: null, script: null });
   const say = (line) => { job.log.push(line); };
   const fail = (outcome, msg) => { Object.assign(job, { ok: false, outcome, error: msg }); say(`Error: ${msg}`); return job; };
   const writeFailed = (msg) => fail('write-failed', `Failed during the update: ${msg}. Don't unplug the keyboard; `
@@ -166,9 +167,10 @@ async function flash(id, prepare = async () => {}, runner = run,
   let ran = false;
   try {
     await prepare();
-    const kept = open ? await keepKeyMaps(open, { backupDir, say }) : { maps: null, keyMaps: null };
+    const kept = open ? await keepKeyMaps(open, { backupDir, say, alsoKeep: (kb) => keepScript(kb, { backupDir, say }) }) : { maps: null, keyMaps: null };
     if (kept.stop) return fail('not-written', kept.stop + '.');
     job.keyMaps = kept.keyMaps;
+    const keptScript = kept.also ?? null;   // the script sector is erased too
     const stock = id === 'stock';
     if (stock && kept.maps?.length) {
       say(`Warning: the stock firmware has no key action maps, so the ${kept.maps.length} kept here can't survive; they stay in ${kept.file}.`);
@@ -189,7 +191,9 @@ async function flash(id, prepare = async () => {}, runner = run,
         if (c.res?.mode === 'recover' && c.res.post_dev_id != null && c.res.post_dev_id !== 2755)
           say(`Warning: flashed from updater mode without a model check, and the keyboard now reports model ${c.res.post_dev_id}, not 2755.`);
         say('Done: the keyboard is back with the new firmware.');
-        if (!stock && (kept.maps?.length || kept.table?.modeNames?.some(Boolean))) {
+        // the script first: on a firmware whose maps live in the program the maps go into it next (merged)
+        if (!stock && keptScript) job.script = await restoreScript(open, keptScript, { say, tries: reopenTries, waitMs: reopenMs });
+        if (!stock && (kept.maps?.length || kept.table?.modeNames?.some(Boolean) || kept.table?.program?.maps?.length)) {
           await restoreKeyMaps(open, kept.maps, job.keyMaps, { say, tries: reopenTries, waitMs: reopenMs, table: kept.table });
         }
         return job;

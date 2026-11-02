@@ -131,14 +131,6 @@ h2 { font-size: 15px; margin: 0; display: flex; justify-content: space-between; 
 .board-wrap { overflow-x: auto; padding: 4px 0 8px; }
 .hint { margin: 0 0 14px; font-size: 13px; color: var(--muted); max-width: 80ch; }
 /* pages that don't use the keyboard drawing */
-body[data-view="macros"] .board-wrap, body[data-view="settings"] .board-wrap, body[data-view="texts"] .board-wrap,
-body[data-view="quick"] .board-wrap, body[data-view="profiles"] .board-wrap, body[data-view="updates"] .board-wrap,
-body[data-view="fwopts"] .board-wrap, body[data-view="features"] .board-wrap,
-body[data-view="interface"] .board-wrap { display: none; }
-body[data-view="macros"] .hint, body[data-view="settings"] .hint, body[data-view="texts"] .hint,
-body[data-view="quick"] .hint, body[data-view="profiles"] .hint, body[data-view="updates"] .hint,
-body[data-view="fwopts"] .hint, body[data-view="features"] .hint,
-body[data-view="interface"] .hint { margin-bottom: 0; }
 /* tabs between the views of one sidebar page (RGB settings, Advanced keys) */
 .view-tabs { margin-right: auto; }
 /* Remap: Main layer, Fn layers, Layers 1-3 and Add layer, in one row under the title */
@@ -371,28 +363,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
 .pad .cap { fill: var(--muted); font-size: 8px; text-anchor: middle; }
 #pad-readout { font-variant-numeric: tabular-nums; text-align: center; }
 
-/* Panels and controls listed in data-views show only on those pages. */
-body[data-view="actuation"] [data-views]:not([data-views~="actuation"]),
-body[data-view="rt"] [data-views]:not([data-views~="rt"]),
-body[data-view="travel"] [data-views]:not([data-views~="travel"]),
-body[data-view="keymap"] [data-views]:not([data-views~="keymap"]),
-body[data-view="fn"] [data-views]:not([data-views~="fn"]),
-body[data-view="macros"] [data-views]:not([data-views~="macros"]),
-body[data-view="lighting"] [data-views]:not([data-views~="lighting"]),
-body[data-view="paint"] [data-views]:not([data-views~="paint"]),
-body[data-view="settings"] [data-views]:not([data-views~="settings"]),
-body[data-view="advanced"] [data-views]:not([data-views~="advanced"]),
-body[data-view="analog"] [data-views]:not([data-views~="analog"]),
-body[data-view="wizard"] [data-views]:not([data-views~="wizard"]),
-body[data-view="stats"] [data-views]:not([data-views~="stats"]),
-body[data-view="layers"] [data-views]:not([data-views~="layers"]),
-body[data-view="texts"] [data-views]:not([data-views~="texts"]),
-body[data-view="quick"] [data-views]:not([data-views~="quick"]),
-body[data-view="profiles"] [data-views]:not([data-views~="profiles"]),
-body[data-view="updates"] [data-views]:not([data-views~="updates"]),
-body[data-view="fwopts"] [data-views]:not([data-views~="fwopts"]),
-body[data-view="features"] [data-views]:not([data-views~="features"]),
-body[data-view="interface"] [data-views]:not([data-views~="interface"]) { display: none !important; }
+/* Panels listed in data-views show only on those pages: the rules come from the page registry (app.js). */
 
 #toast {
   position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 10px 16px; z-index: 60;
@@ -637,3 +608,23 @@ button.danger:disabled { opacity: .5; cursor: not-allowed; }
 .as-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .as-code { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .as-code pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; margin: 0 0 6px; font-size: 12px; }
+.page-slot { display: contents; }
+/* App.ui.ask: the in-page yes / no dialog (instead of confirm()) */
+dialog.ask { max-width: min(460px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+dialog.ask::backdrop { background: rgb(0 0 0 / .45); }
+dialog.ask .ask-text { margin: 0 0 16px; white-space: pre-line; line-height: 1.45; }
+dialog.ask .row-buttons { justify-content: flex-end; }
+
+/* Feature gallery (pages/gallery.js) */
+.gal-list { display: grid; }
+.gal-row { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.gal-row:first-child { border-top: 0; }
+.gal-row[hidden] { display: none; }
+.gal-text { min-width: 0; }
+.gal-text p { margin: 4px 0 0; }
+.gal-name { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gal-row .toggle { flex: none; margin-top: 2px; }
+.gal-tools input[type="search"] { flex: 1; min-width: 0; }
+.chip.on { color: var(--accent); }
+.chip.warn { color: var(--warn); }
+[aria-busy="true"] { cursor: progress; }

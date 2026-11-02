@@ -6,10 +6,10 @@
 // note's colour on the keyboard (MAX68HE open firmware) and on the board here.
 (() => {
   const App = window.App;
-  if (!App?.addView) return;
+  if (!App?.page?.define) return;
   const { $ } = App;
 
-  App.addView({ id: 'synth', label: 'Synth', icon: '♫', after: 'travel', title: 'Analog synth',
+  App.addView({ id: 'synth', label: 'Synth', icon: '♫', after: 'assistant', title: 'Analog synth',
     hint: 'Play the keyboard like an instrument: strike harder for a sharper attack, press deeper for louder and brighter, push near the bottom for vibrato. Space is the sustain pedal (deeper = bigger room).' });
 
   const SCALES = {
@@ -229,8 +229,7 @@
   }
   function clearGlow() { S.glowSent = ''; App.api('POST', '/api/synth/clear').catch(() => {}); }
 
-  App.views = App.views || {};
-  App.views.synth = {
+  const board = {
     paint(slot, el) {
       const midi = S.notes.get(slot), val = $('.val', el), v = S.voices.get(slot);
       el.classList.remove('sel');
@@ -245,7 +244,6 @@
       el.style.color = v ? '#fff' : '';
       return true;
     },
-    keyDown() { return true; },   // clicking the board doesn't select anything here
     travel: (t) => S.on && onTravel(t),   // feed a { slot, mm } reading by hand (tests, demos)
   };
 
@@ -333,7 +331,13 @@
     App.paintKeys();
   }
 
-  window.addEventListener('pagechange', (e) => { if (e.detail !== 'synth' && S.on) stop(); else if (e.detail === 'synth') { layoutNotes(); App.paintKeys(); } });
+  App.page.define('synth', class extends App.KeyPage {
+    paint(slot, el) { return board.paint(slot, el); }
+    keyDown() { return true; }      // clicking the board doesn't select anything here
+    show() { layoutNotes(); App.paintKeys(); }
+    hide() { if (S.on) stop(); }
+  });
+  App.synth = { travel: board.travel };   // feed a { slot, mm } reading by hand (tests, demos)
   window.addEventListener('resize', () => { if (App.st.view === 'synth') layoutNotes(); });
   window.addEventListener('beforeunload', () => { if (S.on) navigator.sendBeacon?.('/api/synth/clear'); });
 })();

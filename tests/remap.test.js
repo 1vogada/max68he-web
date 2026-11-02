@@ -1,8 +1,8 @@
-// Remap presets (web/remap-presets.js) and the batch remap route (src/web/remap-routes.js).
+// Remap presets (web/remap-presets.js) and the remap routes (src/features/keymap/).
 const test = require('node:test');
 const assert = require('node:assert');
 const { PRESETS } = require('../web/remap-presets');
-const { remapRoutes, layerOf } = require('../src/web/remap-routes');
+const { remapRoutes, layerOf } = require('../src/features/keymap');
 const { parseKey, slotName } = require('../src/keys');
 const { httpError, intIn, keyValue } = require('../src/web/validate');
 

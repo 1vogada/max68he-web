@@ -1,4 +1,5 @@
-// The Blocks workspace kept on the PC (src/web/key-blocks-routes.js), on a file of its own.
+// The Blocks workspace (src/web/key-blocks-routes.js): on a file of its own without a keyboard that keeps it
+// (the keyboard store: tests/one-program.test.js).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -11,12 +12,12 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'max68he-kb-')
 
 test('none saved -> null; PUT keeps it, GET gives it back; null forgets it', async () => {
   const r = keyBlocksRoutes({ httpError, file: tmp() });
-  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null });
+  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null, from: 'file' });
   const ws = { blocks: { languageVersion: 0, blocks: [{ type: 'kb_when_pressed', id: 'a', fields: { KEY: 'M' } }] } };
   await r['PUT /api/key-blocks']({ workspace: ws });
-  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: ws });
+  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: ws, from: 'file' });
   await r['PUT /api/key-blocks']({ workspace: null });
-  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null });
+  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null, from: 'file' });
 });
 
 test('refused: not an object, an array, too big; a broken file reads as none', async () => {
@@ -26,5 +27,5 @@ test('refused: not an object, an array, too big; a broken file reads as none', a
   await assert.rejects(r['PUT /api/key-blocks']({ workspace: { big: 'x'.repeat(70000) } }), /too big/);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, '{ not json');
-  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null });
+  assert.deepStrictEqual(await r['GET /api/key-blocks'](), { workspace: null, from: 'file' });
 });

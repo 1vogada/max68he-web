@@ -25,7 +25,7 @@ test('no memory report on firmware without the bit', () => {
 });
 
 test('driver memoryUsage() returns the report or null', async () => {
-  const custom = require('../src/custom');
+  const custom = require('../src/features/host/methods');
   const fake = (reply) => Object.assign(Object.create(custom), {
     _requireCustom() {}, t: { query: async () => reply } });
   assert.deepStrictEqual(await fake(caps(0x8002, MEM)).memoryUsage(), MEM);

@@ -97,6 +97,100 @@ kb.textTyping('block');
 kb.lighting.effect('wave', { direction: 'left', speed: 3 }).color('rgb(255, 0, 128)').brightness(4);
 `,
   },
+  // ---- on the keyboard (kb.onKeyboard: compiled for the firmware's script VM, docs/SCRIPT-VM.md) ----
+  {
+    name: 'kb-pulse',
+    title: 'On the keyboard: WASD pulse red while Space is deeper than 2 mm, faster the deeper',
+    code: `kb.onKeyboard(({ every, depth, led, ledOff, hsv }) => {
+  const wasd = [key('W'), key('A'), key('S'), key('D')];
+  let phase = 0;
+  every(20, () => {
+    const d = depth('Space');                  // mm*100: 200 = 2 mm
+    if (d <= 200) {
+      for (const k of wasd) ledOff(k);         // the lighting effect shows again
+      phase = 0;
+      return;
+    }
+    phase = (phase + (d - 180) / 4) % 512;     // deeper = bigger steps = faster
+    const v = phase < 256 ? phase : 511 - phase;
+    for (const k of wasd) led(k, hsv(0, 255, v));
+  });
+});
+`,
+  },
+  {
+    name: 'kb-count',
+    title: 'On the keyboard: 10 presses of Q within 1 s flash the board',
+    code: `kb.onKeyboard(({ on, now, ledAll, ledClear, timer }) => {
+  const times = new Array(10);                 // when the last 10 presses were
+  let i = 0;
+  on('press', 'Q', () => {
+    const t = now();
+    const tenAgo = times[i];                   // the press 10 presses ago (0: none yet)
+    times[i] = t;
+    i = (i + 1) % 10;
+    if (tenAgo && t - tenAgo <= 1000) {
+      ledAll('white');
+      timer(0, 150);                           // on('timer', 0) clears it again
+    }
+  });
+  on('timer', 0, () => ledClear());
+});
+`,
+  },
+  {
+    name: 'kb-chord',
+    title: 'On the keyboard: J and K tapped within 200 ms toggle the Nav mode',
+    code: `const nav = kb.mode('Nav');
+for (const [k, arrow] of Object.entries({ H: 'Left', J: 'Down', K: 'Up', L: 'Right' })) nav.remap(k, arrow);
+kb.onKeyboard(({ on, every, now, setMode, modeOn, led, ledOff }) => {
+  let lastJ = -1000, lastK = -1000;
+  function flip() {
+    setMode('Nav', 'toggle');
+    lastJ = -1000;
+    lastK = -1000;
+  }
+  on('press', 'J', () => { lastJ = now(); if (lastJ - lastK <= 200) flip(); });
+  on('press', 'K', () => { lastK = now(); if (lastK - lastJ <= 200) flip(); });
+  every(50, () => { if (modeOn('Nav')) led('N', 'cyan'); else ledOff('N'); });
+});
+`,
+  },
+  {
+    name: 'kb-depth-colors',
+    title: 'On the keyboard: every key\'s colour follows its depth, blue at the top, red at the bottom',
+    code: `kb.onKeyboard(({ every, depth, led, ledOff, hsv }) => {
+  every(30, () => {
+    for (let k = 0; k < 90; k++) {             // every slot of the MAX68HE (no key / LED: nothing)
+      const d = depth(k);                      // 0..350 (3.5 mm)
+      if (d > 10) led(k, hsv(240 - d * 240 / 350, 255, 255));
+      else ledOff(k);
+    }
+  });
+});
+`,
+  },
+  {
+    name: 'kb-caps-mouse',
+    title: 'On the keyboard: hold Caps Lock, I J K L move the mouse by pressure, U / O click',
+    code: `kb.onKeyboard(({ every, pressed, depth, mute, mouseMove, mouseButton }) => {
+  const keys = [key('I'), key('J'), key('K'), key('L'), key('U'), key('O')];
+  let active = 0;
+  mute('Caps');                                // Caps Lock never types, the script reads it
+  function speed(k) { return depth(k) / 40; }  // pixels per 10 ms, up to ~8 at full depth
+  every(10, () => {
+    const caps = pressed('Caps');
+    if (caps !== active) {                     // I J K L U O type again when Caps is up
+      active = caps;
+      for (const k of keys) mute(k, caps);
+    }
+    mouseButton('left', caps && pressed('U'));
+    mouseButton('right', caps && pressed('O'));
+    if (caps) mouseMove(speed(key('L')) - speed(key('J')), speed(key('K')) - speed(key('I')));
+  });
+});
+`,
+  },
 ];
 
 module.exports = { EXAMPLES };

@@ -4,14 +4,15 @@
 // written back once the keyboard is back. open() gives a keyboard (or null); it is closed here.
 const fs = require('fs');
 const path = require('path');
-const { hasKeyActions, readTable, restoreMaps, plural, label } = require('./key-map-backup');
+const { hasKeyActions, readTable, restoreMaps, plural, label } = require('./features/key-actions/backup');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const close = (kb) => { try { kb?.close(); } catch { /* already gone */ } };
 
 // -> { maps, table, file, keyMaps } to go on (table: { maps, conditions?, modeNames? }), or { stop } (nothing flashed). A keyboard that does not
 // open (stock updater mode, unplugged) does not stop a flash: there is nothing to read.
-async function keepKeyMaps(open, { backupDir, say }) {
+// alsoKeep(kb): more to read from the same open keyboard (the script, flash-script.js) -> kept.also
+async function keepKeyMaps(open, { backupDir, say, alsoKeep = null }) {
   let kb;
   try {
     kb = await open();
@@ -20,7 +21,18 @@ async function keepKeyMaps(open, { backupDir, say }) {
     say(`Key maps: could not open the keyboard to read them (${e.message}); flashing without a key map backup.`);
     return { maps: null, keyMaps: null };
   }
+  let also = null;
   try {
+    if (alsoKeep) also = await alsoKeep(kb);
+    const r = await keepTable(kb, { backupDir, say });
+    return { ...r, also };
+  } finally {
+    close(kb);
+  }
+}
+
+async function keepTable(kb, { backupDir, say }) {
+  {
     let maps, table;
     try {
       if (!(await hasKeyActions(kb))) return { maps: null, keyMaps: null };   // stock or older open firmware
@@ -30,6 +42,10 @@ async function keepKeyMaps(open, { backupDir, say }) {
       return { stop: `Could not read the key action maps before flashing (${e.message}), so they could not be kept. Nothing was flashed; try again` };
     }
     const named = (table.modeNames ?? []).filter(Boolean);
+    if (table.program) {                 // the maps live in the program (kept by the program store and keepScript too)
+      maps = table.program.maps;
+      if (!maps.length && !named.length) { say('No key maps to keep.'); return { maps, table, file: null, keyMaps: { kept: 0, restored: 0, file: null, error: null } }; }
+    }
     if (!maps.length && !named.length) {
       say('No key maps to keep.');
       return { maps, table, file: null, keyMaps: { kept: 0, restored: 0, file: null, error: null } };
@@ -39,15 +55,13 @@ async function keepKeyMaps(open, { backupDir, say }) {
     try {
       fs.mkdirSync(backupDir, { recursive: true });
       fs.writeFileSync(file, JSON.stringify({ format: 'max68he-keymaps', version: table.conditions ? 2 : 1, savedAt: at,
-        board: { id: kb.info.boardId, firmware: kb.info.firmware }, scope: 'global', maps,
-        ...(table.conditions && { conditions: table.conditions, modeNames: table.modeNames }) }, null, 1));
+        board: { id: kb.info.boardId, firmware: kb.info.firmware }, scope: 'global', maps: table.program ? [] : maps,
+        ...(table.conditions && { conditions: table.conditions, modeNames: table.modeNames }), ...(table.program && { program: table.program }) }, null, 1));
     } catch (e) {
       return { stop: `Could not save the key action maps to ${file} (${e.message}). Nothing was flashed; try again` };
     }
-    say(`Kept ${plural(maps.length, 'key map')} (${maps.map(label).join(', ')})${named.length ? ` and mode names (${named.join(', ')})` : ''} in memory and in ${file}.`);
+    say(`Kept ${plural(maps.length, 'key map')} (${maps.map(label).join(', ')})${named.length ? ` and mode names (${named.join(', ')})` : ''}${table.program ? ' (from the keyboard\'s program)' : ''} in memory and in ${file}.`);
     return { maps, table, file, keyMaps: { kept: maps.length, restored: 0, file, error: null } };
-  } finally {
-    close(kb);
   }
 }
 

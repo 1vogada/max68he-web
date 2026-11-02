@@ -10,9 +10,12 @@
     "build:web": "node scripts/build-web.js",
     "postinstall": "node scripts/vendor-blockly.js && node scripts/vendor-codemirror.js",
     "serve:web": "node scripts/serve-web.js",
+    "new-page": "node scripts/new-page.js",
     "publish:public": "node scripts/publish-public.js",
     "mouse-mode": "node src/cli.js key-actions tests/fixtures/ka-mouse-mode.json",
-    "ka-fixture": "node scripts/ka-fixture.js"
+    "ka-fixture": "node scripts/ka-fixture.js",
+    "sync-schema": "node scripts/sync-schema.js",
+    "new-feature": "node scripts/new-feature.js"
   },
   "keywords": [],
   "author": "",

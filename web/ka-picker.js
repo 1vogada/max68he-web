@@ -4,7 +4,7 @@
 // depth() gives the { from, to } a stick that grows with the press starts with.
 (() => {
   const App = (window.App = window.App || {});
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const esc = App.ui.esc;
   const KEYS = ['LShift', 'LCtrl', 'LAlt', 'Space', 'E', 'R', 'F', 'Q', 'C', 'Tab', 'Esc', 'Enter'];
   const MOUSE = [['Left click', { mouse: 'L' }], ['Right click', { mouse: 'R' }], ['Middle click', { mouse: 'M' }],
     ['Wheel ↑', { wheel: 1 }], ['Wheel ↓', { wheel: -1 }]];

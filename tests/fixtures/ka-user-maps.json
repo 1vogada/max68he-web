@@ -1,0 +1,299 @@
+{
+ "modes": [
+  {
+   "id": 1,
+   "name": "Mouse"
+  },
+  {
+   "id": 2,
+   "name": "Tilde"
+  }
+ ],
+ "maps": [
+  {
+   "key": "Esc",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mode": "Mouse",
+      "action": "leave"
+     }
+    },
+    {
+     "when": "press",
+     "mode": "tap",
+     "if": {
+      "notHeld": [
+       "Fn"
+      ],
+      "mode": "Tilde"
+     },
+     "do": {
+      "key": "`"
+     }
+    },
+    {
+     "when": "hold",
+     "ms": 3000,
+     "mode": "press",
+     "if": {
+      "notHeld": [
+       "Fn"
+      ],
+      "mode": "Tilde"
+     },
+     "do": {
+      "mode": "Tilde",
+      "action": "leave"
+     }
+    },
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "held": [
+       "Fn"
+      ],
+      "mode": "Tilde"
+     },
+     "do": {
+      "key": "Esc"
+     }
+    }
+   ]
+  },
+  {
+   "key": "Q",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "tap",
+     "if": {
+      "held": [
+       "Fn"
+      ]
+     },
+     "do": {
+      "key": "Enter"
+     }
+    }
+   ]
+  },
+  {
+   "key": "B",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "held": [
+       "Fn",
+       "LCtrl"
+      ]
+     },
+     "do": {
+      "mode": "Tilde",
+      "action": "toggle"
+     }
+    }
+   ]
+  },
+  {
+   "key": "M",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "hold",
+     "ms": 3000,
+     "mode": "press",
+     "if": {
+      "held": [
+       "Fn",
+       "LCtrl"
+      ]
+     },
+     "do": {
+      "mode": "Mouse",
+      "action": "enter"
+     }
+    }
+   ]
+  },
+  {
+   "key": "RShift",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouse": "L"
+     }
+    }
+   ]
+  },
+  {
+   "key": "Left",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "while",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouseKeys": "left",
+      "start": 100,
+      "max": 1200,
+      "rampMs": 1000,
+      "curve": "easeIn",
+      "power": 2,
+      "speedBy": "pressure",
+      "pressFrom": 0.1,
+      "pressTo": 3.2
+     }
+    }
+   ]
+  },
+  {
+   "key": "Up",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "while",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouseKeys": "up",
+      "start": 100,
+      "max": 1200,
+      "rampMs": 1000,
+      "curve": "easeIn",
+      "power": 2,
+      "shareSpeed": true,
+      "keepMs": 150,
+      "speedBy": "pressure",
+      "pressFrom": 0.1,
+      "pressTo": 3.2
+     }
+    }
+   ]
+  },
+  {
+   "key": "Down",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "while",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouseKeys": "down",
+      "start": 100,
+      "max": 1200,
+      "rampMs": 1000,
+      "curve": "easeIn",
+      "power": 2,
+      "speedBy": "pressure",
+      "pressFrom": 0.1,
+      "pressTo": 3.2
+     }
+    }
+   ]
+  },
+  {
+   "key": "PgUp",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouse": "M"
+     }
+    }
+   ]
+  },
+  {
+   "key": "PgDn",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "press",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouse": "R"
+     }
+    }
+   ]
+  },
+  {
+   "key": "Right",
+   "press": 0.3,
+   "gap": 0.1,
+   "alsoType": false,
+   "rules": [
+    {
+     "when": "press",
+     "mode": "while",
+     "if": {
+      "mode": "Mouse"
+     },
+     "do": {
+      "mouseKeys": "right",
+      "start": 100,
+      "max": 1200,
+      "rampMs": 1000,
+      "curve": "easeIn",
+      "power": 2,
+      "speedBy": "pressure",
+      "pressFrom": 0.1,
+      "pressTo": 3.2
+     }
+    }
+   ]
+  }
+ ]
+}

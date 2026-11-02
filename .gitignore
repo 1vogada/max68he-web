@@ -8,3 +8,5 @@ site/
 web/vendor/
 config/key-blocks.json
 config/secrets.json
+config/plugins.json
+config/gallery.json

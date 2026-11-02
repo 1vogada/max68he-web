@@ -42,7 +42,7 @@
             const r = await App.api('POST', '/api/fw-options', { textTyping: v });
             App.st.fwOptions = r.fwOptions;
             value = r.fwOptions.textTyping;
-            App.toast('Saved to the keyboard');
+            App.toast(`While a text is typing: ${MODES.find((m) => m[0] === value)?.[1] ?? value} (saved on the keyboard)`);
           } finally { show(value); }
         });
       });

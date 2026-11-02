@@ -1,0 +1,13 @@
+.gpt-pad { border-top: 1px solid var(--line, #8884); padding: 12px 0; }
+.gpt-sticks { display: flex; gap: 24px; flex-wrap: wrap; margin: 8px 0; }
+.gpt-stick { position: relative; width: 96px; height: 96px; border: 1px solid var(--line, #8886); border-radius: 50%; }
+.gpt-stick .gpt-dot { position: absolute; left: 42px; top: 42px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent, #7c5cff); }
+.gpt-stick span { position: absolute; top: 100px; left: 0; white-space: nowrap; }
+.gpt-axes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 16px; margin: 28px 0 8px; }
+.gpt-axes label { display: flex; align-items: center; gap: 8px; }
+.gpt-axes meter { flex: 1; min-width: 60px; }
+.gpt-v { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.gpt-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.gpt-btn { position: relative; overflow: hidden; min-width: 40px; padding: 4px 8px; text-align: center; border: 1px solid var(--line, #8886); border-radius: 6px; }
+.gpt-btn i { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--accent, #7c5cff); }
+.gpt-btn.on { background: var(--accent, #7c5cff); color: #fff; }

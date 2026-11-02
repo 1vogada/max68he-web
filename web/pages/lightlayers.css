@@ -1,0 +1,9 @@
+/* Lighting > Layers (pages/lightlayers.js) */
+#ll-panel .ll-top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0 12px; }
+#ll-layers { display: grid; gap: 12px; }
+.ll-layer { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0; min-width: 0; }
+.ll-layer legend { font-weight: 600; padding: 0 4px; }
+.ll-layer.is-off > :not(legend) { opacity: 0.55; }
+.ll-layer .ll-colour, .ll-layer .ll-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; }
+.ll-layer .ll-keylist { flex-basis: 100%; overflow-wrap: anywhere; }
+.ll-layer select { max-width: 100%; }

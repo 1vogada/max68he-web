@@ -21,7 +21,7 @@
     const v = App.st?.view;
     const hooks = App.views?.[v];
     if (!App.st || !document.querySelector('.board-wrap')?.offsetWidth) return null;   // no board on this page
-    if (!hooks?.keyDown && (['actuation', 'rt'].includes(v) || !!hooks?.multiSelect)) return 'multi';
+    if (!hooks?.keyDown && (App.page?.get?.(v)?.selects === 'many' || !!hooks?.multiSelect)) return 'multi';
     return App.prefs?.get('marqueeEverywhere') ? 'one' : null;
   };
 

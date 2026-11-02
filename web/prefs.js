@@ -23,7 +23,13 @@
     get: (k) => prefs[k],
     async set(k, v) {
       prefs = { ...prefs, [k]: v };
-      try { prefs = { ...DEFAULTS, ...(await call('POST', { [k]: v })) }; } catch { keep(); }
+      try {
+        prefs = { ...DEFAULTS, ...(await call('POST', { [k]: v })) };
+        App.log?.info('apply', `Interface: ${k} ${JSON.stringify(v)} -> ok (config/ui.json)`);
+      } catch (e) {
+        keep();
+        App.log?.warn('apply', `Interface: ${k} ${JSON.stringify(v)} -> kept in this browser only (${e.message})`);
+      }
       window.dispatchEvent(new Event('prefschange'));
       return prefs[k];
     },

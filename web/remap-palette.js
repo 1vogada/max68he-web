@@ -5,11 +5,10 @@
 // in the "New function" box.
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
   const DRAG = 'text/x-remap-key';
   const VIEWS = ['keymap', 'fn', 'layers'];
 
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = App.ui.esc;
 
   // palette groups, in order; a name goes in the first group whose test it passes
   const GROUPS = [
@@ -88,7 +87,7 @@
     const keys = plan(p);
     if (!keys.length) return App.toast(`${p.name}: every key already matches`);
     const where = p.layer === 'fn' ? 'Fn layer 1' : 'the main layer';
-    if (!confirm(`${p.name} preset: change ${keys.length} key${keys.length === 1 ? '' : 's'} on ${where} of the active profile?\n\n${p.note}\n\nYou can undo it with ↶ (Ctrl+Z).`)) return;
+    if (!await App.ui.ask(`${p.name} preset: change ${keys.length} key${keys.length === 1 ? '' : 's'} on ${where} of the active profile?\n\n${p.note}\n\nYou can undo it with ↶ (Ctrl+Z).`, { ok: 'Change' })) return;
     const layer = p.layer;
     const after = keys.map(({ slot, value }) => ({ slot, value }));
     const back = keys.filter((k) => k.before).map(({ slot, before }) => ({ slot, value: before }));
@@ -121,13 +120,16 @@
       e.preventDefault();
       const slot = slotOf(el);
       if (slot === undefined || App.remap.current(slot) === value) return;
-      if (App.ui.anyDirty?.() && !App.ui.confirmLeave()) return;
-      App.busy(App.$('#remap-palette'), `Saving ${App.remap.physical(slot) ?? `slot ${slot}`}…`, () => App.remap.key(slot, value));
+      const drop = () => App.busy(App.$('#remap-palette'), `Saving ${App.remap.physical(slot) ?? `slot ${slot}`}…`, () => App.remap.key(slot, value));
+      if (App.ui.anyDirty?.() && !App.ui.confirmLeave(drop)) return;
+      drop();
     });
   }
 
-  App.views.remapPalette = {
-    init() {
+  // pages/keymap.js: bind() once, show() when the page opens and when the state or the preferences change
+  App.remapPalette = {
+    show() { if (VIEWS.includes(App.st.view)) { drawPresets(); drawPalette(); } },
+    bind() {
       const { $ } = App;
       $('#palette-search').addEventListener('input', drawPalette);
       $('#palette-keys').addEventListener('dragstart', (e) => {
@@ -145,10 +147,6 @@
       });
       $('#preset-buttons').addEventListener('click', (e) => { const b = e.target.closest('[data-preset]'); if (b) applyPreset(b.dataset.preset); });
       bindBoard();
-      const show = () => { if (VIEWS.includes(App.st.view)) { drawPresets(); drawPalette(); } };
-      window.addEventListener('pagechange', show);
-      window.addEventListener('statechange', show);
-      window.addEventListener('prefschange', show);
     },
   };
 })();

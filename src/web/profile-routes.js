@@ -50,12 +50,6 @@ function profileRoutes({ keyboard, conn, drop, isDeviceError, isFlashing, state,
     try { return await fn(body ?? {}); } catch (e) { throw e.status ? httpError(e.status, e.message) : e; }
   };
 
-  // export a slot (switching to it), for the swap
-  async function exportSlot(k, p) {
-    if ((await k.getProfile()) !== p) await k.setProfile(p);
-    return k.exportProfile();
-  }
-
   return {
     sync,
     stop: () => { stopWatch?.(); stopWatch = null; },
@@ -73,38 +67,14 @@ function profileRoutes({ keyboard, conn, drop, isDeviceError, isFlashing, state,
         sync();
         return { ...m, watching: Boolean(stopWatch), watchError };
       }),
-      'POST /api/profiles/save': body400(async (b) => {
-        const data = await (await keyboard()).exportProfile();
-        const m = store.meta();
-        return { entry: store.add(data, { name: b.name ?? m.onboard[data.profile].name, color: b.color ?? m.onboard[data.profile].color, from: data.profile }),
-          library: store.list() };
-      }),
+      'POST /api/profiles/save': body400(async (b) => ({ entry: await profiles.saveActive(await keyboard(), store, b), library: store.list() })),
       // replaces everything in onboard profile b.profile with a saved one (the slot's old
       // contents go to config/backups first, as with any import)
-      'POST /api/profiles/load': body400(async (b) => {
-        const e = store.get(b.id);
-        if (![0, 1, 2, 3].includes(b.profile)) throw httpError(400, 'profile is 0..3');
-        const k = await keyboard();
-        if ((await k.getProfile()) !== b.profile) await k.setProfile(b.profile);
-        const r = await k.importProfile(e.data);
-        store.setOnboard(b.profile, { name: e.name, color: e.color });
-        return { ...r, state: await state() };
-      }),
+      'POST /api/profiles/load': body400(async (b) => ({ ...(await profiles.loadSaved(await keyboard(), store, b.id, b.profile)), state: await state() })),
       'POST /api/profiles/update': body400(async (b) => ({ entry: store.update(b.id, { name: b.name, color: b.color }), library: store.list() })),
       'POST /api/profiles/delete': body400(async (b) => { store.remove(b.id); return { library: store.list() }; }),
       // swaps the contents of two onboard slots, names and colours too; ends on the slot that was active
-      'POST /api/profiles/swap': body400(async (b) => {
-        const [x, y] = [b.a, b.b];
-        if (![0, 1, 2, 3].includes(x) || ![0, 1, 2, 3].includes(y) || x === y) throw httpError(400, 'two different profiles 0..3');
-        const k = await keyboard();
-        const was = await k.getProfile();
-        const dx = await exportSlot(k, x), dy = await exportSlot(k, y);
-        await k.setProfile(x); await k.importProfile(dy);
-        await k.setProfile(y); await k.importProfile(dx);
-        if ((await k.getProfile()) !== was) await k.setProfile(was);
-        store.swapOnboard(x, y);
-        return { meta: store.meta(), state: await state() };
-      }),
+      'POST /api/profiles/swap': body400(async (b) => ({ meta: await profiles.swapSlots(await keyboard(), store, b.a, b.b), state: await state() })),
     },
   };
 }

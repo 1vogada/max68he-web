@@ -61,4 +61,4 @@ function routes({ keyboard, httpError, intIn }) {
   };
 }
 
-module.exports = { name: 'Synth', routes, ledOfSlot };
+module.exports = { name: 'Synth', description: 'The keyboard as a pressure-sensitive instrument: the page plays notes from how deep keys are pressed, and the keys light up while played.', routes, ledOfSlot };

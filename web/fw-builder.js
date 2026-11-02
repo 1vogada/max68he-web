@@ -4,7 +4,6 @@
 // Flashing stays a click of its own, with a confirmation.
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
 
   const box = Object.assign(document.createElement('section'), { className: 'panel wide', id: 'fwb-panel', innerHTML: `
     <h2>Build and flash <span class="chip" id="fwb-chip">…</span></h2>
@@ -42,6 +41,7 @@
       try { j = await App.api('GET', '/api/firmware/build'); } catch { return poll(); }
       showJob(j);
       if (j.running) return poll();
+      App.log(j.ok ? 'build' : 'error', j.ok ? `Custom build: built ${j.label}, preflight passed` : `Custom build: failed: ${j.error ?? 'see the log'}`, undefined, j.ok ? 'info' : 'error');
       if (j.ok) {
         builtId = j.id;
         $('#fwb-pick').hidden = false;
@@ -68,8 +68,8 @@
     const { images } = await App.api('GET', '/api/firmware/images');
     const im = images.find((x) => x.id === builtId);
     if (!im) return App.toast('The build is not in the firmware list yet', true);
-    if (!confirm(`Flash "${im.name}"?\n\nSettings saved by the open firmware are kept; key action maps are backed up and put back.\n\n`
-      + 'The keyboard restarts into its updater, gets written and restarts again. Keep the cable in until it says done.')) return;
+    if (!await App.ui.ask(`Flash "${im.name}"?\n\nSettings saved by the open firmware are kept; key action maps are backed up and put back.\n\n`
+      + 'The keyboard restarts into its updater, gets written and restarts again. Keep the cable in until it says done.', { ok: 'Flash', danger: true })) return;
     lock(true);
     log('\n\nFlashing…', true);
     try { await App.api('POST', '/api/firmware/flash', { id: im.id }); } catch (e) { lock(false); return App.ui.showError(box, e.message); }
@@ -87,6 +87,7 @@
         : j.inUpdater ? 'Result: stopped before writing. The keyboard is in updater mode; click Flash this build again to finish.'
           : 'Result: failed before writing. The keyboard was not changed; safe to try again.'}`, true);
       if (j.keyMaps?.kept) log(`\nKey maps: ${j.keyMaps.error ?? `${j.keyMaps.restored} of ${j.keyMaps.kept} restored.`}`, true);
+      App.log(j.ok ? 'flash' : 'error', `Custom build: ${j.ok ? 'flashed' : `flash failed (${j.outcome ?? 'see the log'})`}`, j.ok ? undefined : { error: j.error, outcome: j.outcome }, j.ok ? 'info' : 'error');
       if (j.ok) {
         App.toast('Firmware flashed');
         setTimeout(async () => { try { App.applyState(await App.api('GET', '/api/state')); } catch { /* reconnects on its own */ } }, 2500);
@@ -110,12 +111,12 @@
   // a switch changed: the last build no longer matches them
   function changed() { $('#fwb-pick').hidden = true; builtId = null; }
 
-  function init() {
-    (document.getElementById('feat-list') ?? document.querySelector('.panels').lastElementChild).after(box);
+  // the Features page (features.js) calls this after it made its own panels
+  function mount() {
+    App.page.mount('features', '').append(box);
     $('#fwb-build').onclick = startBuild;
     $('#fwb-pick').onclick = () => flashBuild().catch((e) => { lock(false); App.ui.showError(box, e.message); });
   }
 
-  App.views.fwBuilder = { init };
-  App.fwBuilder = { loaded, changed };
+  App.fwBuilder = { mount, loaded, changed };
 })();

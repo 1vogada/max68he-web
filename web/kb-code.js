@@ -6,9 +6,13 @@
 // CodeMirror 5 (web/vendor/codemirror, copied by scripts/vendor-codemirror.js) loads when the tab first
 // opens. The draft is kept on this PC (browser storage) with the save bar: Ctrl+S keeps it, Ctrl+Enter checks.
 // While Code is open, a click on the board puts that key's name in the script.
+// IDE parts (src/features/ide/, read only): quoted key / mode / colour / effect names complete from
+// GET /api/ide/names, inside kb.onKeyboard its own API completes; errors show as you type (POST /api/ide/lint,
+// never opens the keyboard); "From the keyboard" (and a first visit with no draft) opens the one stored setup
+// (GET /api/ide/setup: the stored script + the maps in the program); the Simulate panel is web/kb-sim.js.
+// Pure helpers (string context, .d.ts reader, docs renderer, maps -> script): web/kb-ide-core.js.
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
   const $ = (s, el) => App.$(s, el);
   const V = 'vendor/codemirror/';
   const FILES = ['lib/codemirror.js', 'mode/javascript/javascript.js', 'addon/edit/matchbrackets.js', 'addon/edit/closebrackets.js',
@@ -22,25 +26,18 @@
   const S = {
     visible: false, ready: null, cm: null, docs: null, docsReq: null, dts: { globals: {}, types: {} },
     check: null, errors: [], applied: null, missing: false, used: new Set(), usedTimer: null,
+    names: null, namesReq: null, boardModes: [], modeList: [], lintTimer: null, lintSeq: 0, lintOff: false, setup: null,
   };
   let tracker;
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = App.ui.esc;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
   // ---- loading ---------------------------------------------------------------------------------
 
-  const loadScript = (src) => new Promise((res, rej) => {
-    const s = Object.assign(document.createElement('script'), { src });
-    s.onload = res;
-    s.onerror = () => rej(new Error(`could not load ${src}${src.startsWith('vendor/') ? ' (run npm install: it copies CodeMirror into web/vendor)' : ''}`));
-    document.body.append(s);
-  });
-  const loadCss = (href) => { if (!document.querySelector(`link[href="${href}"]`)) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href })); };
 
   function boot() {
     S.ready ??= (async () => {
-      STYLES.forEach((f) => loadCss(V + f));
-      for (const f of FILES) await loadScript(V + f);   // in order: CodeMirror, then its mode and addons
+      await App.page.loadFiles([...STYLES, ...FILES].map((f) => V + f));   // in order: CodeMirror, then its mode and addons
       const CM = window.CodeMirror;
       const draft = readDraft();
       S.cm = CM($('#kc-editor'), {
@@ -55,28 +52,40 @@
         drawResult();
         clearTimeout(S.usedTimer);
         S.usedTimer = setTimeout(usedKeys, 300);
+        lintSoon();
+        drawSetup();
       });
       // after "kb." (or a chained call's dot) the kb names pop up by themselves
       S.cm.on('inputRead', (cm, ch) => {
-        if (cm.state.completionActive || !/^[\w$.]$/.test(ch.text.join(''))) return;
-        if (kbHints(cm)?.list.length) cm.showHint({ hint: kbHints, completeSingle: false });
+        if (cm.state.completionActive || !/^[\w$.'"]$/.test(ch.text.join(''))) return;
+        const auto = (c) => allHints(c, { js: false });
+        if (auto(cm)?.list.length) cm.showHint({ hint: auto, completeSingle: false });
       });
-      $('#kc-status').textContent = draft !== null ? 'Your draft from this PC.' : 'A new script: Examples and "From Blocks" give you a start.';
+      $('#kc-status').textContent = draft !== null ? 'Your draft from this PC.' : 'A new script: Examples and "From the keyboard" give you a start.';
       usedKeys();
       loadDocs();
+      loadNames();
+      lintSoon();
+      // no draft: the editor opens on what the keyboard holds (the one stored setup), not on an empty script
+      if (draft === null) setTimeout(() => fromKeyboard({ quiet: true }).catch(() => {}));
     })().catch((e) => { S.ready = null; $('#kc-status').textContent = e.message; App.ui.showError($('#kc-panel'), e.message); throw e; });
     return S.ready;
   }
 
   // the kbcode routes: a 404 means this server has no code engine yet
+  // (its own fetch: a check's errors come back with a 400 and are drawn, not thrown; logged as App.api's)
   async function kbApi(method, url, body) {
     let res;
+    const t0 = performance.now();
+    const log = (ok, error) => App.log?.request({ method, url, body: body && { ...body, ...(body.code !== undefined && { code: `${body.code.split(/\r?\n/).length} lines` }) },
+      ok, error, page: 'Code', ms: Math.round(performance.now() - t0) });
     try {
       res = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
-    } catch { throw new Error('Lost contact with the web UI server'); }
+    } catch { log(false, 'the web UI server is not running'); throw new Error('Lost contact with the web UI server'); }
     const data = await res.json().catch(() => null);
-    if (res.status === 404 && (!data || data.error === 'not found')) { setMissing(true); throw new Error(MISSING); }
-    if (!res.ok && !data?.errors) throw new Error(data?.error || res.statusText);
+    if (res.status === 404 && (!data || data.error === 'not found')) { log(false, MISSING); setMissing(true); throw new Error(MISSING); }
+    if (!res.ok && !data?.errors) { log(false, data?.error || res.statusText); throw new Error(data?.error || res.statusText); }
+    log(!data?.errors?.length, data?.errors?.length ? `${data.errors.length} error(s): ${data.errors[0].message ?? data.errors[0]}` : undefined);
     setMissing(false);
     return data ?? {};
   }
@@ -121,9 +130,10 @@
     drawResult();
   }
   // replaces the whole script (an example, From Blocks): asks first when there is something of the user's
-  function replace(text, what) {
+  async function replace(text, what) {
     const now = S.cm.getValue().trim();
-    if (now && now !== STARTER.trim() && now !== text.trim() && !confirm(`Replace the script with ${what}? (Discard on the save bar brings back the kept draft.)`)) return false;
+    if (now && now !== STARTER.trim() && now !== text.trim()
+      && !await App.ui.ask(`Replace the script with ${what}? (Discard on the save bar brings back the kept draft.)`, { ok: 'Replace' })) return false;
     S.cm.setValue(text);
     S.check = null; S.errors = []; S.applied = null;
     S.cm.performLint();
@@ -163,7 +173,7 @@
   async function apply() {
     if (!canApply()) return;
     const { code, changes } = S.check;
-    if (!confirm(`Apply ${plural(changes, 'change')} to the keyboard?`)) return;
+    if (!await App.ui.ask(`Apply ${plural(changes, 'change')} to the keyboard?`, { ok: 'Apply' })) return;
     await App.busy($('#kc-panel'), 'Applying…', async () => {
       const r = await kbApi('POST', '/api/kbcode/apply', { code });
       if (r.ok === false || r.errors?.length) {
@@ -174,6 +184,7 @@
         throw new Error(r.error ?? 'The script was not applied: see the errors under the editor');
       }
       S.applied = r.applied ?? [];
+      App.log.info('apply', `Code: ${S.applied.length} change(s) applied`, S.applied);
       S.check = null;
       drawResult();
       App.toast(`Applied ${plural(S.applied.length || changes, 'change')} to the keyboard`);
@@ -209,80 +220,43 @@
     box.innerHTML = html;
   }
 
-  // ---- autocomplete: the kb names from the .d.ts text of /api/kbcode/docs ----------------------------
+  // ---- autocomplete: the kb names from the .d.ts text of /api/kbcode/docs (parseDts, chainOf: kb-ide-core.js) ----
+  const { parseDts, chainOf, md, lit } = App.kbIde;
+  const fromKeyActions = (r) => App.kbIde.fromKeyActions(r, { defaultMode: App.keyActions?.defaultMode });
 
-  // Cheap .d.ts reading, one declaration per line: interfaces / classes / object types / namespaces and
-  // their members ({ name, sig, ret, doc }), and `declare const kb: Type` globals. ret 'this' = the same type.
-  function parseDts(text) {
-    const types = {}, globals = {};
-    let cur = null, depth = 0, doc = '', inDoc = false;
-    const count = (s, c) => s.split(c).length - 1;
-    for (const raw of String(text).replace(/\r/g, '').split('\n')) {
-      const t = raw.trim();
-      if (inDoc || t.startsWith('/**')) {
-        if (!inDoc) doc = '';
-        inDoc = !t.includes('*/');
-        doc += ` ${t.replace(/^\/\*\*|\*\/$|^\*/g, '').trim()}`;
-        continue;
-      }
-      const line = t.replace(/\/\/.*$/, '');
-      if (!cur) {
-        const m = line.match(/^(?:export\s+)?(?:declare\s+)?(?:interface|class|namespace)\s+([\w$]+)[^{]*\{/) || line.match(/^(?:export\s+)?(?:declare\s+)?type\s+([\w$]+)\s*=\s*\{/);
-        if (m) {
-          cur = m[1]; types[cur] ??= [];
-          if (/\bnamespace\b/.test(line)) globals[cur] = cur;
-          depth = count(line, '{') - count(line, '}');
-          if (depth <= 0) cur = null;
-        } else {
-          const g = line.match(/^(?:export\s+)?declare\s+(?:const|let|var)\s+([\w$]+)\s*:\s*([\w$.]+)/);
-          if (g) globals[g[1]] = g[2];
-        }
-        doc = '';
-        continue;
-      }
-      if (depth === 1) {
-        const m = line.match(/^(?:(?:readonly|static|function|const|let|export)\s+)*([\w$]+)\??\s*/);
-        if (m) {
-          let rest = line.slice(m[0].length), sig = '';
-          if (rest.startsWith('<') || rest.startsWith('(')) {
-            let d = 0, i = 0;
-            for (; i < rest.length; i++) { if ('(<'.includes(rest[i])) d++; else if (')>'.includes(rest[i])) { d--; if (!d && rest[i] === ')') break; } }
-            sig = rest.slice(0, i + 1);
-            rest = rest.slice(i + 1);
-          }
-          const arrow = !sig && rest.match(/^\s*:\s*(\(.*\))\s*=>\s*([\w$.]+)/);   // key: (name: string) => KeyRule
-          if (arrow) sig = arrow[1];
-          const ret = arrow ? arrow[2] : rest.match(/^\s*:\s*([\w$.]+)/)?.[1] ?? '';
-          if ((sig || ret) && !types[cur].some((x) => x.name === m[1])) types[cur].push({ name: m[1], sig, ret: ret === 'this' ? cur : ret, doc: doc.trim() });
-        }
-      }
-      doc = '';
-      depth += count(line, '{') - count(line, '}');
-      if (depth <= 0) cur = null;
-    }
-    return { types, globals };
+  // the names for quoted arguments: GET /api/ide/names, the keyboard's modes, the script's own kb.mode('…')
+  function loadNames() {
+    S.namesReq ??= (async () => {
+      const r = await fetch('/api/ide/names');
+      S.names = r.ok ? await r.json() : {};
+      try { S.modeList = ((await App.api('GET', '/api/modes')).modes ?? []).filter((m) => m.name).map((m) => ({ id: m.id, name: m.name })); } catch { S.modeList = []; }
+      S.boardModes = S.modeList.map((m) => m.name);
+      lintSoon();
+    })().catch(() => { S.names = {}; });
+    return S.namesReq;
   }
-
-  // the names before the dot, outermost first: "kb.key('Up')\n  .when(" -> ['kb', 'key', 'when']
-  function chainOf(text) {
-    const names = [];
-    let i = text.length;
-    for (;;) {
-      while (i && /\s/.test(text[i - 1])) i--;
-      if (text[i - 1] === ')') {
-        let d = 0;
-        do { const c = text[--i]; if (c === ')') d++; else if (c === '(') d--; } while (i > 0 && d > 0);
-        if (d) return null;
-      }
-      let j = i;
-      while (j && /[\w$]/.test(text[j - 1])) j--;
-      if (j === i) return null;
-      names.unshift(text.slice(j, i));
-      i = j;
-      while (i && /\s/.test(text[i - 1])) i--;
-      if (text[i - 1] !== '.') return names;
-      i--;
-    }
+  function stringHints(cm) {
+    const CM = window.CodeMirror, cur = cm.getCursor(), line = cm.getLine(cur.line);
+    const ctx = App.kbIde?.stringContext(line.slice(0, cur.ch));
+    if (!ctx || !S.names) return null;
+    const names = { ...S.names, modes: [...new Set([...App.kbIde.scriptModes(cm.getValue()), ...S.boardModes])] };
+    if (!names.keys?.length) names.keys = [...App.keyEls.values()].map((el) => el.dataset.name).filter(Boolean);
+    let end = cur.ch;
+    while (end < line.length && !`'",)]`.includes(line[end])) end++;
+    const close = line[end] === ctx.quote;
+    const list = App.kbIde.stringHints(ctx, names).map((n) => ({ text: close ? n : `${n}${ctx.quote}`, displayText: n, title: ctx.kind }));
+    return { list, from: CM.Pos(cur.line, ctx.start), to: CM.Pos(cur.line, end) };
+  }
+  // inside kb.onKeyboard(...): its own API (on, every, depth, led, ...) for bare words
+  function keyboardFnHints(cm, word, from, to) {
+    if (!word || !App.kbIde?.inKeyboardFn(cm.getRange(window.CodeMirror.Pos(0, 0), cm.getCursor()))) return null;
+    const list = (S.dts.types.KeyboardApi ?? []).filter((x) => x.name.startsWith(word)).map((x) => ({
+      text: x.sig.includes('(') ? `${x.name}()` : x.name,
+      displayText: `${x.name}${x.sig}${x.ret ? `: ${x.ret}` : ''}`,
+      title: x.doc,
+      hint: (c, data, item) => { c.replaceRange(item.text, data.from, data.to); if (item.text.endsWith('()')) c.execCommand('goCharLeft'); },
+    }));
+    return list.length ? { list, from, to } : null;
   }
 
   function kbHints(cm) {
@@ -300,6 +274,8 @@
       if (!members) return null;
     } else {
       if (!word) return null;
+      const own = keyboardFnHints(cm, word, from, to);
+      if (own) return own;
       members = Object.keys(globals).map((name) => ({ name, sig: '', ret: globals[name] }));
     }
     const list = members.filter((x) => x.name.startsWith(word)).map((x) => ({
@@ -311,50 +287,42 @@
     return { list, from, to };
   }
   // Ctrl+Space: the kb names, else plain JavaScript (keywords, the script's own variables)
-  function allHints(cm) {
+  // js: false = only the kb / key / mode names (the pop-up while typing), true = plain JavaScript too (Ctrl+Space)
+  function allHints(cm, { js = true } = {}) {
+    const str = stringHints(cm);
+    if (str) return str.list.length || !js ? str : null;
     const kb = kbHints(cm);
-    if (kb?.list.length) return kb;
+    if (kb?.list.length || !js) return kb;
     return window.CodeMirror.hint.javascript(cm, { globalScope: {} });
   }
 
-  // ---- Docs (a small markdown renderer: headings, code blocks, lists, paragraphs) ------------------------
+  // ---- errors as you type: POST /api/ide/lint (kbcode check without the keyboard; it never opens it) ----
 
-  function md(text) {
-    const inline = (s) => esc(s)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    const out = [], codes = [];
-    let para = [], list = null;
-    const flush = () => {
-      if (para.length) out.push(`<p>${inline(para.join(' '))}</p>`);
-      if (list) out.push(`<${list.tag}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
-      para = []; list = null;
-    };
-    const lines = String(text).replace(/\r/g, '').split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i];
-      if (/^\s*```/.test(l)) {
-        flush();
-        const body = [];
-        while (++i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i]);
-        codes.push(body.join('\n'));
-        out.push(`<div class="kc-snip"><button type="button" class="link" data-snip="${codes.length - 1}" title="Put this code at the cursor">Insert</button><pre><code>${esc(body.join('\n'))}</code></pre></div>`);
-        continue;
-      }
-      const h = l.match(/^(#{1,6})\s+(.*)/);
-      const li = l.match(/^\s*([-*]|\d+\.)\s+(.*)/);
-      if (h) { flush(); const n = Math.min(h[1].length + 2, 6); out.push(`<h${n}>${inline(h[2])}</h${n}>`); } else if (li) {
-        const tag = /\d/.test(li[1]) ? 'ol' : 'ul';
-        if (para.length || (list && list.tag !== tag)) flush();
-        (list ??= { tag, items: [] }).items.push(li[2]);
-      } else if (!l.trim()) flush();
-      else if (list && /^\s+/.test(l)) list.items[list.items.length - 1] += ` ${l.trim()}`;
-      else { if (list) flush(); para.push(l.trim()); }
-    }
-    flush();
-    return { html: out.join(''), codes };
+  function lintSoon() {
+    clearTimeout(S.lintTimer);
+    if (!S.lintOff) S.lintTimer = setTimeout(lintNow, 700);
   }
+  async function lintNow() {
+    if (!S.cm || S.lintOff) return;
+    const code = S.cm.getValue(), seq = ++S.lintSeq;
+    let r;
+    try {
+      const res = await fetch('/api/ide/lint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, modes: S.modeList }) });
+      if (res.status === 404) { S.lintOff = true; return; }        // an older server: errors come with Check only
+      r = await res.json();
+    } catch { return; }
+    if (seq !== S.lintSeq || !S.cm || S.cm.getValue() !== code) return;
+    const errs = r.errors ?? [];
+    S.errors = errs;
+    S.cm.performLint();
+    const chip = $('#kc-lint');
+    chip.hidden = false;
+    chip.textContent = errs.length ? plural(errs.length, 'error') : 'no errors';
+    chip.classList.toggle('bad', errs.length > 0);
+    chip.title = errs.length ? errs.map((e) => `${e.line ? `line ${e.line}: ` : ''}${e.message}`).join('\n') : 'Checked as you type, without the keyboard';
+  }
+
+  // ---- Docs (the markdown renderer is kb-ide-core.js md) ---------------------------------------------
 
   function drawDocs() {
     if (!S.docs) return;
@@ -371,58 +339,52 @@
     S.cm?.refresh();
   }
 
-  // ---- From Blocks: the key action maps as a starting script ------------------------------------------
-
-  // A JS literal: single-quoted strings, bare keys where they can be.
-  const lit = (v) => {
-    if (typeof v === 'string') return `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-    if (Array.isArray(v)) return `[${v.map(lit).join(', ')}]`;
-    if (v && typeof v === 'object') {
-      const e = Object.entries(v).filter(([, x]) => x !== undefined);
-      return e.length ? `{ ${e.map(([k, x]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : lit(k)}: ${lit(x)}`).join(', ')} }` : '{}';
-    }
-    return String(v);
-  };
-
-  // GET /api/key-actions ({ maps, modes }) -> script text. The kb names used here are a guess at the
-  // kbcode API (docs/kb.d.ts): kb.mode(name); kb.key(name).actionMap({ press, gap, alsoType });
-  // kb.key(name).when(trigger, mm | ms).if({ mode, notMode, held, notHeld }).mode(how).do(action). The triggers are the rule
-  // JSON's own (press, release, down / up + mm, hold / tap + ms) and `do` takes the rule JSON's action as it is.
-  // Mode ids become their names.
-  function fromKeyActions({ maps = [], modes = [] } = {}) {
-    const modeName = (id) => (typeof id === 'number' ? modes.find((m) => m.id === id)?.name || `Mode ${id}` : id);
-    const names = (v) => (Array.isArray(v) ? v.map(modeName) : modeName(v));
-    const ARG = { down: 'at', up: 'at', tap: 'ms', hold: 'ms' };
-    const out = ['// Built from the key action maps on the keyboard (what the Wizard and Blocks tabs made).'];
-    const named = modes.filter((m) => m.name);
-    if (named.length) out.push('', ...named.map((m) => `kb.mode(${lit(m.name)});`));
-    for (const m of maps) {
-      const key = lit(m.key);
-      out.push('', `// ${m.key}`);
-      // only what differs from the driver's defaults (press 0.3 mm, gap 0.1 mm, alsoType false)
-      const opts = { press: m.press !== 0.3 ? m.press : undefined, gap: m.gap !== 0.1 ? m.gap : undefined, alsoType: m.alsoType || undefined };
-      if (Object.values(opts).some((x) => x !== undefined)) out.push(`kb.key(${key}).actionMap(${lit(opts)});`);
-      for (const r of m.rules ?? []) {
-        const arg = ARG[r.when];
-        let s = `kb.key(${key}).when(${lit(r.when)}${arg && r[arg] !== undefined ? `, ${lit(r[arg])}` : ''})`;
-        if (r.if && Object.keys(r.if).length) s += `.if(${lit({ ...r.if, mode: r.if.mode === undefined ? undefined : names(r.if.mode), notMode: r.if.notMode === undefined ? undefined : names(r.if.notMode) })})`;
-        if (r.mode && r.mode !== App.keyActions?.defaultMode(r)) s += `.mode(${lit(r.mode)})`;   // the default "how" goes unsaid
-        const act = r.do && typeof r.do === 'object' ? { ...r.do, ...(r.do.mode !== undefined && { mode: names(r.do.mode) }) } : r.do;
-        s += `.do(${lit(act)});`;
-        out.push(s);
-      }
-    }
-    if (!maps.length) out.push('', '// No key has an action map yet.');
-    return `${out.join('\n')}\n`;
-  }
+  // ---- From Blocks: the key action maps as a starting script (fromKeyActions: kb-ide-core.js) -----------
 
   async function fromBlocks() {
+    if (!(App.st.features ?? []).includes('keyActions')) throw new Error(App.ui.firmwareReason('Key action maps'));
+    const r = await App.api('GET', '/api/key-actions');
+    if (await replace(fromKeyActions(r), 'one built from the key action maps on the keyboard')) App.toast(`${plural((r.maps ?? []).length, 'key')} with action maps put in the script`);
+  }
+
+  // ---- the one stored setup (GET /api/ide/setup) ------------------------------------------------------
+  // The kbcode text stored with the program plus the key action maps in the program (what the Wizard and
+  // Blocks tabs show), as one script. quiet: on opening the tab with no draft (fills the editor without
+  // asking; any failure keeps the starter).
+
+  function drawSetup() {
+    const box = $('#kc-setup'), s = S.setup;
+    if (!box) return;
+    box.hidden = !s;
+    if (!s) return;
+    const same = Boolean(S.cm) && S.cm.getValue().trim() === s.code.trim();
+    const what = s.text !== null ? `its stored script${s.composed ? ' and the key action maps in its program' : ''}`
+      : s.table.maps.length ? 'the key action maps in its program' : 'no program';
+    box.innerHTML = `<b>On the keyboard:</b> ${esc(what)}${s.status.length ? ` (${s.status.length} of ${s.status.max} bytes)` : ''}. `
+      + (s.drift ? '<span class="kc-warn">Its maps were changed in the Wizard or Blocks after this script was applied: applying the script puts the script\'s rules back.</span> <button type="button" class="link" data-maps>Open the maps as they are now</button> ' : '')
+      + (same ? '<span class="chip ok">the editor shows it</span>' : '<span class="chip">your draft differs</span>');
+  }
+  async function fromKeyboard({ quiet = false } = {}) {
     await boot();
-    await App.busy($('#kc-panel'), null, async () => {
-      if (!(App.st.features ?? []).includes('keyActions')) throw new Error(App.ui.firmwareReason('Key action maps'));
-      const r = await App.api('GET', '/api/key-actions');
-      if (replace(fromKeyActions(r), 'one built from the key action maps on the keyboard')) App.toast(`${plural((r.maps ?? []).length, 'key')} with action maps put in the script`);
-    });
+    let s;
+    try {
+      const res = await fetch('/api/ide/setup');
+      if (res.status === 404) { if (!quiet) await fromBlocks(); return; }     // an older server: the maps only
+      s = await res.json();
+      if (!res.ok) throw new Error(s?.error || res.statusText);
+    } catch (e) { if (!quiet) throw e; return; }
+    S.setup = s;
+    App.log?.info('read', `Code: the keyboard's setup (${s.source?.kind ?? 'no stored text'}, ${s.table.maps.length} key maps${s.drift ? ', maps changed since the script' : ''})`);
+    if (!s.code.trim()) { drawSetup(); if (!quiet) App.toast('The keyboard has no program or stored script yet'); return; }
+    if (quiet) {
+      if (S.cm.getValue() === STARTER) {
+        S.cm.setValue(s.code);
+        S.check = null;
+        drawResult();
+        $('#kc-status').textContent = 'The setup stored on the keyboard (no draft kept on this PC yet).';
+      }
+    } else if (await replace(s.code, 'the setup stored on the keyboard')) App.toast('The keyboard\'s setup is in the editor');
+    drawSetup();
   }
 
   // ---- board ------------------------------------------------------------------------------------------
@@ -456,34 +418,48 @@
     },
     keyDown(slot) {
       const name = App.keyEls.get(slot)?.dataset.name;
+      if (name && App.kbSim?.wantsKey()) { App.kbSim.addKey(name); return true; }   // the simulator's scenario has the focus
       if (!name || !S.cm) return true;
       S.cm.replaceSelection(lit(name));
       S.cm.focus();
       return true;
     },
     shown,
+    // EditorPage (pages/wizard.js): drop the editor while the tab is away (not with unsaved edits; the
+    // draft kept on this PC comes back on the next visit)
+    free() {
+      if (!S.cm || tracker?.dirty || S.visible) return false;
+      S.cm.getWrapperElement().remove();
+      S.cm = null;
+      S.ready = null;
+      return true;
+    },
+    get dirty() { return Boolean(tracker?.dirty); },
     // a script from elsewhere (the Assistant page): into the editor, kept as the draft
     async open(text) {
       await boot();
-      if (replace(text, "the Assistant's script")) await tracker.save();
+      if (await replace(text, "the Assistant's script")) await tracker.save();
     },
-    canLeave: () => !tracker?.dirty || App.ui.confirmLeave(),
+    get cm() { return S.cm; },
+    get modes() { return S.modeList; },   // the keyboard's named modes: lint / simulate run without the keyboard
+    boot, jump,
     fromKeyActions, parseDts, md,   // for the lead / tests: the converter and the readers
-  };
-
-  App.views.kbCode = {
-    init() {
+    // the page (pages/wizard.js) wires the panel once
+    bind() {
       tracker = App.ui.track($('#kc-panel'), { save: saveDraft, discard, saveLabel: 'Keep the draft on this PC', cleanText: 'Draft kept on this PC', savedText: 'Draft kept on this PC' });
       $('#kc-check').addEventListener('click', check);
       $('#kc-apply').addEventListener('click', apply);
-      $('#kc-from-blocks').addEventListener('click', () => fromBlocks().catch(() => {}));
+      $('#kc-from-blocks').addEventListener('click', () => App.busy($('#kc-panel'), 'Reading the keyboard…', () => fromKeyboard()));
+      $('#kc-setup').addEventListener('click', (e) => {
+        if (e.target.closest('[data-maps]') && S.setup) replace(S.setup.mapsCode, 'the key action maps as they are on the keyboard').catch(() => {});
+      });
       $('#kc-docs-btn').addEventListener('click', () => toggleDocs());
       $('#kc-docs-close').addEventListener('click', () => toggleDocs(false));
       $('#kc-examples').addEventListener('focus', () => loadDocs());
       $('#kc-examples').addEventListener('change', (e) => {
         const x = S.docs?.examples?.[Number(e.target.value)];
         e.target.value = '';
-        if (x && S.cm) replace(x.code.endsWith('\n') ? x.code : `${x.code}\n`, `the example "${x.name}"`);
+        if (x && S.cm) replace(x.code.endsWith('\n') ? x.code : `${x.code}\n`, `the example "${x.name}"`).catch(() => {});
       });
       $('#kc-result').addEventListener('click', (e) => { const b = e.target.closest('[data-line]'); if (b) jump(Number(b.dataset.line), Number(b.dataset.col)); });
       $('#kc-md').addEventListener('click', (e) => {

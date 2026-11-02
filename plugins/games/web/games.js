@@ -2,7 +2,7 @@
 // scores, and buttons to start them on the keyboard.
 (() => {
   const App = window.App;
-  if (!App?.addView) return;
+  if (!App?.page?.define) return;
   const { $, api, toast, busy } = App;
 
   App.addView({ id: 'games', label: 'Games', icon: '🎮', after: 'stats', title: 'Games', board: false,
@@ -21,8 +21,6 @@
     <p class="muted small" id="gm-unsupported" hidden>This keyboard's firmware has no games. They need the open firmware built with GAMES=1.</p>
     <div class="games-grid" id="gm-grid"></div>`;
   $('section.panels').append(panel);
-
-  let timer = 0;
 
   function render(s) {
     $('#gm-unsupported').hidden = s.supported;
@@ -55,17 +53,14 @@
   }
 
   $('#gm-toggle').onclick = () => busy(panel, 'Switching game mode…', async () => {
-    render(await api('POST', '/api/games/mode', { on: !$('#gm-toggle').dataset.on }));
+    const on = !$('#gm-toggle').dataset.on;
+    render(await api('POST', '/api/games/mode', { on }));
+    toast(`Game mode ${on ? 'on: the keyboard shows the game menu' : 'off'}`);
   });
 
-  // poll while the page is open: the keyboard changes state on its own (Esc, game over)
-  App.views.games = {
-    selection: () => {
-      clearInterval(timer);
-      if (App.st.view !== 'games') return;
-      refresh();
-      timer = setInterval(() => (App.st.view === 'games' ? refresh() : clearInterval(timer)), 1500);
-    },
-  };
-  if (App.st.view === 'games') App.views.games.selection();
+  // polled while the page is open: the keyboard changes state on its own (Esc, game over)
+  App.page.define('games', class extends App.Page {
+    bind() { this.every(1500, refresh); }
+    show() { refresh(); }
+  });
 })();

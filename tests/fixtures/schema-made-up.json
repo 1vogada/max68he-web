@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "area": "made-up",
+  "about": "Not shipped: a settings block and a paged table that exist ONLY here, for tests/feature-from-schema.test.js.",
+  "blocks": [
+    { "id": "glowTimer", "generate": true, "frame": "host", "get": [254, 40], "set": [254, 41], "base": 8, "size": 6, "needs": "glowTimer",
+      "help": "keys glow after a press", "fields": [
+        { "name": "enabled", "at": 8, "type": "bool", "label": "Glow" },
+        { "name": "minutes", "at": 9, "type": "u8", "min": 0, "max": 120, "default": 10, "unit": "min", "label": "Glow time" },
+        { "name": "color", "at": 10, "type": "rgb", "default": [255, 128, 0], "label": "Glow colour" },
+        { "name": "style", "at": 13, "type": "enum", "values": ["soft", "hard"], "default": "soft", "label": "Style" } ] }
+  ],
+  "tables": [
+    { "id": "notes", "generate": true, "frame": "host", "read": [254, 42, "$index", "$page"], "write": [254, 43, "$index", "$page", "$len"],
+      "data": 8, "page": 56, "pages": 2, "record": 100, "count": 8, "lenAt": 4, "index": { "name": "index", "min": 0, "max": 7 },
+      "needs": "glowTimer", "codec": "utf8", "help": "short notes the keyboard keeps" }
+  ]
+}

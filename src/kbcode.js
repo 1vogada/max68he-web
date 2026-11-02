@@ -4,7 +4,6 @@
 // any error, then writes only what differs, through the driver's own methods (and their pacing).
 // The pure part (API, plan, validation, diff) is kbcode-core.js / kbcode-api.js.
 const P = require('./protocol');
-const { parseKey } = require('./keys');
 const C = require('./kbcode-core');
 const { runScriptWeb } = require('./kbcode-sandbox-web');
 
@@ -45,42 +44,24 @@ async function readState(k) {
   const open = Boolean(info.custom);
   const caps = open ? await k.getCaps() : null;
   const features = caps ? [...caps.features] : [];
-  let engine = 0, entries = 0, modes = null, conditions = 0;
+  let engine = 0, entries = 0, modes = null, conditions = 0, modeCount = 0;
   if (features.includes('keyActions')) {
     const ka = await k.keyActionsInfo();
     engine = ka.engine;
     entries = ka.entries;
-    conditions = ka.conditions;
+    conditions = ka.inProgram ? Infinity : ka.conditions;   // maps in the program: conditions sit in each rule, no table
+    if (engine >= 2) modeCount = engine >= 6 ? ka.modes || P.KA.MODES : P.KA.MODES;   // INFO: how many modes this keyboard has
     if (engine >= 2) modes = (await k.getModes()).map(({ id, name }) => ({ id, name }));
   }
-  return { model: info.model ?? 'max68he', open, features, hostApi: caps?.api ?? 0, engine, entries, conditions,
+  return { model: info.model ?? 'max68he', open, features, hostApi: caps?.api ?? 0, engine, entries, conditions, modeCount,
     openModes: open ? Object.keys(P.openModesFor(caps)).map(Number) : [], modes, profile: await k.getProfile(), unitMm: info.unitMm };
 }
 
-// Reads only what the plan touches. perProfile false: the plan switches profile first, so this
-// profile's switches, keys, lighting and advanced keys are not compared (all written as planned).
+// Reads only what the plan touches: each part's read, in order. perProfile false: the plan switches profile
+// first, so this profile's switches, keys, lighting and advanced keys are not compared (all written as planned).
 async function readCurrent(k, plan, state, { perProfile = true } = {}) {
   const cur = { profile: state.profile, unitMm: state.unitMm };
-  if (plan.switches && perProfile) cur.switches = await k.getSwitches();
-  if (plan.remap) {
-    cur.keymaps = {};
-    for (const id of new Set(plan.remap.map((r) => (r.os ? `${r.layer}:${r.os}` : r.layer)))) {
-      const [layer, os = 'win'] = id.split(':');
-      if (layer === 'base') { if (perProfile) cur.keymaps.base = await k.getKeymap(); } else if (layer === 'fn') {
-        if (perProfile) cur.keymaps[id] = await k.getFnKeymap(undefined, os);
-      } else if (layer.startsWith('fn')) cur.keymaps[id] = await k.getFnLayer(Number(layer.slice(2)));
-      else cur.keymaps[id] = await k.getLayer(Number(layer.slice(1)));
-    }
-  }
-  if ((plan.lighting || plan.picture) && perProfile) cur.lighting = await k.getLighting();
-  if (plan.advanced && perProfile) cur.advanced = await k.getAdvancedKeys();
-  if (plan.options) cur.options = await k.getOptions();
-  if (plan.pollingRateHz !== undefined) cur.pollingRateHz = await k.getReportRate();
-  if (plan.fwOptions) cur.fwOptions = await k.getFirmwareOptions();
-  if (plan.gamepad) cur.gamepad = await k.getBoardGamepad();
-  if (plan.macros) { cur.macros = {}; for (const m of plan.macros) cur.macros[m.index] = await k.getMacro(m.index); }
-  if (plan.texts) { cur.texts = {}; for (const t of plan.texts) cur.texts[t.index] = await k.getText(t.index); }
-  if (plan.keyActions) cur.keyActions = { maps: await k.getKeyActions(), modes: state.modes, entries: state.entries };
+  for (const p of C.stages('read')) await p.read(k, plan, cur, { state, perProfile });
   return cur;
 }
 
@@ -88,9 +69,10 @@ async function readCurrent(k, plan, state, { perProfile = true } = {}) {
 
 // -> { ok, plan, summary, changes, errors, logs, notes, compared }. keyboard: an open Keyboard, or
 // null (then nothing is read; noKeyboard says why, for the notes).
-async function check(code, { keyboard = null, noKeyboard } = {}) {
+// boardModes (no keyboard): its mode names [{ id, name }], so rules naming them check as with the keyboard.
+async function check(code, { keyboard = null, noKeyboard, boardModes = null } = {}) {
   const state = keyboard ? await readState(keyboard) : null;
-  const r = await C.compile(code, { state, run: runScript });
+  const r = await C.compile(code, { state, run: runScript, boardModes: keyboard ? null : boardModes });
   const notes = [...r.notes];
   if (!keyboard && noKeyboard) notes.unshift(`Keyboard not available (${noKeyboard}).`);
   if (!r.ok) return { ok: false, plan: r.plan, summary: [], changes: 0, errors: r.errors, logs: r.logs, notes, compared: false };
@@ -125,7 +107,7 @@ async function apply(k, code, { onStep = () => {} } = {}) {
     const cur = await readCurrent(k, plan, state);
     const d = C.diff({ ...plan, profile: undefined }, cur, state);
     if (d.problems.length) return { ok: false, applied, errors: d.problems.map((message) => ({ line: 0, col: 0, message })), logs: c.logs };
-    await write(k, d, applied, onStep);
+    await write(k, d, applied, onStep, plan.script?.source ?? undefined);
     if (!applied.length) applied.push('Nothing to change: the keyboard already matches the script.');
     return { ok: true, applied, errors: [], logs: c.logs };
   } catch (e) {
@@ -133,75 +115,21 @@ async function apply(k, code, { onStep = () => {} } = {}) {
   }
 }
 
-// diff writes -> driver calls, section by section; each finished section adds its change lines
-async function write(k, { writes: w, changes }, applied, onStep) {
-  const done = (section) => applied.push(...changes.filter((x) => x.section === section).map((x) => x.text));
-  if (w.remap?.length) {
-    for (const r of w.remap) {
-      onStep(`key ${r.key} on ${r.layer}`);
-      if (r.layer === 'base') await k.setKey(r.slot, r.bytes, { layer: 'base' });
-      else if (r.layer === 'fn') await k.setKey(r.slot, r.bytes, { layer: 'fn', os: r.os ?? 'win' });
-      else if (r.layer.startsWith('fn')) await k.setFnLayerKey(Number(r.layer.slice(2)), r.slot, r.bytes);
-      else await k.setLayerKey(Number(r.layer.slice(1)), r.slot, r.bytes);
-    }
-    done('remap');
+// diff writes -> driver calls, part by part (C.stages('write')); when the next part's section differs, the
+// finished section adds its change lines (a part's write returns whether it wrote, or { notes } added after them)
+// setupText: the script text, kept with maps that live in the program (CAPS kaProgram) as their stored setup
+async function write(k, { writes: w, changes }, applied, onStep, setupText) {
+  let section = null, wrote = false, after = [];
+  const flush = () => {
+    if (wrote) applied.push(...changes.filter((x) => x.section === section).map((x) => x.text), ...after);
+    wrote = false; after = [];
+  };
+  for (const p of C.stages('write')) {
+    if (p.section !== section) { flush(); section = p.section; }
+    const r = await p.write(k, w, { onStep, writes: w, setupText });
+    if (r) { wrote = true; if (Array.isArray(r.notes)) after.push(...r.notes); }
   }
-  if (w.macros?.length) {
-    for (const m of w.macros) { onStep(`macro ${m.index}`); await k.setMacro(m.index, m.steps, m.repeat); }
-    done('macros');
-  }
-  if (w.texts?.length) {
-    for (const t of w.texts) { onStep(`text ${t.index}`); await k.setText(t.index, t.text); }
-    done('texts');
-  }
-  if (w.switches?.length) {
-    for (const g of w.switches) { onStep(`switch settings of ${g.slots.length} key${g.slots.length > 1 ? 's' : ''}`); await k.setAllSwitches(g.settings, g.slots); }
-    done('switches');
-  }
-  if (w.advanced?.length) {
-    for (const a of w.advanced) {
-      onStep(`advanced key ${a.slot}`);
-      if (a.clearFirst || a.kind === 'plain') await k.clearAdvanced(a.slot);
-      if (a.clearPartner) await k.clearAdvanced(a.partner);
-      if (a.kind === 'modtap') await k.setModTap(a.slot, parseKey(a.hold), parseKey(a.tap), a.holdMs);
-      else if (a.kind === 'toggle') await k.setToggle(a.slot, parseKey(a.key), a.repeat);
-      else if (a.kind === 'snap') await k.setSnap(a.slot, a.partner);
-      else if (a.kind === 'dks' && a.levels) await k.setDksLevels(a.slot, { keys: a.keys, levels: a.levels, gapMm: a.gapMm });
-      else if (a.kind === 'dks') {
-        await k.setDks(a.slot, { firstPointMm: a.firstPointMm, secondPointMm: a.secondPointMm,
-          bindings: a.bindings.map((b) => ({ key: parseKey(b.key), cells: b.cells })) });
-      }
-    }
-    done('advanced');
-  }
-  if (w.picture) {
-    onStep(`picture ${w.picture.index}`);
-    const hex = (h) => { const v = parseInt(h.slice(1), 16); return [v >> 16, (v >> 8) & 0xff, v & 0xff]; };
-    const rgb = [];
-    for (const { slot } of C.keyTable(k.info.model).keys) rgb[slot] = hex(w.picture.fill);
-    for (const [slot, h] of Object.entries(w.picture.colors)) rgb[Number(slot)] = hex(h);
-    await k.setPicture(w.picture.index, rgb);
-  }
-  if (w.lighting) { onStep('lighting'); await k.setLighting(w.lighting); }
-  if (w.showPicture) await k.showPicture(w.showPicture.index);
-  if (w.picture || w.lighting) done('lighting');
-  if (w.options) { onStep('options'); await k.setOptions(w.options); }
-  if (w.pollingRateHz) { onStep('polling rate'); await k.setReportRate(w.pollingRateHz); }
-  if (w.fwOptions) { onStep('firmware options'); await k.setFirmwareOptions(w.fwOptions); }
-  for (const { mode, ...f } of w.modeFlash ?? []) { onStep(`mode ${mode} flash`); await k.setModeFlash(mode, f); }
-  if (w.options || w.pollingRateHz || w.fwOptions || w.modeFlash) done('options');
-  if (w.gamepad) { onStep('gamepad'); await k.setBoardGamepad(w.gamepad); done('gamepad'); }
-  if (w.keyActions) {
-    onStep('key action maps');
-    const { modes, maps, remove } = w.keyActions;
-    await k.setKeyActionsBatch({ maps, remove, ...(modes && { modes }) });
-    done('keyActions');
-  }
-  if (w.sequence) {
-    onStep('sequence');
-    await k.playSequence(w.sequence.text, { stopOnKey: w.sequence.stopOnKey });
-    done('sequence');
-  }
+  flush();
 }
 
 // ---- docs ---------------------------------------------------------------------------------------

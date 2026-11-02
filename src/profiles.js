@@ -158,4 +158,36 @@ function store(root = ROOT) {
   };
 }
 
-module.exports = { store, COLORS };
+// ---- keyboard jobs on the library (web routes in web/profile-routes.js and the MCP tools in mcp-profiles.js) ----
+
+// the active profile into the library (named after its onboard slot unless given)
+async function saveActive(k, st, { name, color: c } = {}) {
+  const data = await k.exportProfile();
+  const on = st.meta().onboard[data.profile];
+  return st.add(data, { name: name ?? on.name, color: c ?? on.color, from: data.profile });
+}
+
+// replaces everything in onboard profile p with a saved one (the slot's old contents go to
+// config/backups first, as with any import); the slot takes the saved name and colour
+async function loadSaved(k, st, id, p) {
+  const e = st.get(id);
+  slot(p);
+  if ((await k.getProfile()) !== p) await k.setProfile(p);
+  const r = await k.importProfile(e.data);
+  st.setOnboard(p, { name: e.name, color: e.color });
+  return r;
+}
+
+// swaps the contents of two onboard slots, names and colours too; ends on the slot that was active
+async function swapSlots(k, st, a, b) {
+  if (![0, 1, 2, 3].includes(a) || ![0, 1, 2, 3].includes(b) || a === b) throw badRequest('two different profiles 0..3');
+  const was = await k.getProfile();
+  const exportSlot = async (p) => { if ((await k.getProfile()) !== p) await k.setProfile(p); return k.exportProfile(); };
+  const da = await exportSlot(a), db = await exportSlot(b);
+  await k.setProfile(a); await k.importProfile(db);
+  await k.setProfile(b); await k.importProfile(da);
+  if ((await k.getProfile()) !== was) await k.setProfile(was);
+  return st.swapOnboard(a, b);
+}
+
+module.exports = { store, COLORS, saveActive, loadSaved, swapSlots };

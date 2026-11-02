@@ -51,7 +51,7 @@
       const what = a.kind === 'snap' ? `snap tap on ${name(a.slot)} and ${name(a.partner)}` : `the ${LABEL[a.kind]} on ${name(a.slot)}`;
       const del = Object.assign(document.createElement('button'), { type: 'button', className: 'aa-del', textContent: '×', title: `Remove ${what}` });
       del.setAttribute('aria-label', `Remove ${what}`);
-      del.onclick = () => { if (confirm(`Remove ${what}? The key${a.kind === 'snap' ? 's go' : ' goes'} back to typing normally.`)) remove(a.slot); };
+      del.onclick = async () => { if (await App.ui.ask(`Remove ${what}? The key${a.kind === 'snap' ? 's go' : ' goes'} back to typing normally.`, { ok: 'Remove' })) remove(a.slot); };
       li.append(pick, del);
       ul.append(li);
     }

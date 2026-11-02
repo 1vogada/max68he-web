@@ -23,24 +23,69 @@ stock firmware: call `get_capabilities` first and use only what it lists.
    summary of changes; apply only after that, with `apply: true`.
 5. **Never flash firmware** or do anything that needs a flash without the user's explicit OK. No MCP tool
    flashes; don't look for a way around that.
-6. Name the backtick key `` '`' ``, not `"Grave"`.
+6. Name the backtick key `` '`' ``, not `"Grave"`, as a value to type. The 68-key MAX68HE has no backtick key of
+   its own (Esc sits there; Fn + Esc types it), so `` kb.key('`') `` is an error: to make a key type it, remap that key
+   (`` kb.key('Esc').remap('`') ``). Same for F1..F12, End and Ins (X82HE Pro keys).
 7. **Fn + Esc held 2 s leaves every mode**, whatever the maps say: tell the user when they seem stuck in a mode.
+8. **`factory_reset` wipes every setting** (all profiles, keymaps, lighting, switches...; calibration stays). Call it only when
+   the user asked for a full reset in so many words, and offer `export_profile` first. `run_self_test` presses keys and moves
+   the mouse by itself: ask first and tell the user to keep nothing important focused.
 
 ## The tools by job
 
+- **Which keyboard:** `list_keyboards` (plugged in, which one the tools use), `select_keyboard` (max68he or x82he; the X82HE
+  Pro is stock firmware only).
 - **Facts:** `get_info`, `get_capabilities`, `list_keys` (key names and slots), `get_options`, `get_firmware_options`,
-  `get_scan_stats`, `get_key_depths` (live travel).
-- **Switches:** `get_switches`, `set_switch`, `set_all_switches` (actuation, release, rapid trigger, dead zone, in mm), `calibrate_keys`.
-- **Lighting:** `get_lighting`, `set_lighting`, `set_board_effect`, `set_key_colors`, `set_key_overlay`.
-- **What keys type:** `remap_key`, `get_fn_layer`, `get_macro`, `set_macro_text`, `get_text_keys`, `set_text_key`.
+  `get_firmware_features` (what a custom build can add; no tool builds or flashes), `get_scan_stats`, `get_key_depths`
+  (live travel), `get_key_stats` / `reset_key_stats` (press counts).
+- **Switches:** `get_switches`, `set_switch`, `set_all_switches` (actuation, release, rapid trigger, dead zone, in mm), `calibrate_keys`,
+  `get_calibration` (progress and per-key spans, read only), `get_switch_types` / `set_switch_types` (which switch is in
+  which key: stock, Gateron Jade Pro / KS-20 Orange, Wooting Lekker L60 V2 or a custom full travel / curve, so mm stay
+  real millimetres on other switches; at most 3 non-stock types; open firmware feature "switchTypes"; calibrate after).
+- **Lighting:** `get_lighting`, `set_lighting`, `set_board_effect`, `set_key_colors`, `set_key_overlay`,
+  `get_lighting_layers` / `set_lighting_layers` (open firmware: up to three effects stacked over the lighting effect,
+  each on its keys with a blend over / add / multiply / max and an opacity %; e.g. Reactive added over a wave).
+- **What keys type:** `get_layer` (base, fn, fn2..fn4, l1..l3), `remap_key` (any layer, one key or many), `get_fn_layer`,
+  `get_macro`, `set_macro` (text or steps; `set_macro_text` is the older text-only name), `get_text_keys`, `set_text_key`,
+  `set_text_typing`.
 - **Advanced keys** (mod-tap, toggle, snap tap, DKS): `get_advanced_keys`, `set_advanced_key`.
-- **Key action maps and modes** (rules the keyboard runs itself): `get_key_actions`, `set_key_actions`, `get_modes`, `set_mode_name`.
+- **Key action maps and modes** (rules the keyboard runs itself): `get_key_actions`, `set_key_actions`, `get_modes`, `set_mode_name`,
+  `set_mode_flash` (modes 1..32; 4..32 need key action engine 6).
+- **Rules as a program (script VM 4, experimental):** `key_actions_on_vm` (the same JSON; compile only = the size of each
+  form, apply = upload the densest form the keyboard runs; `modes[].layer` / `modes[].flash` go in too), `set_mode_layer`
+  (a layer for any mode 1..32: only the keys it changes, `{ H: 'Left' }`, null = does nothing; replaces a kbcode script only
+  with `replace: true`), `read_script_source` (a rules program comes back as its table + kbcode; a kbcode text next to maps in the program also carries `table` and `kbcode` = text + maps).
 - **kbcode:** `get_kb_code_docs` (the full API as TypeScript), `run_kb_code` (check, or apply).
+  `simulate_kb_code` runs a script on the PC (no keyboard needed, nothing written): its program and key action rules get a
+  scenario of key presses (`press Q`, `hold Esc 3000`, `tap Q`, `wait 500`, keys joined with +) and it says what each would output.
+  `preview_curve` (read only) shows a curve, `kb.curve('power', 2.2).from(0, 400).range(0, 1500)` or `{ shape, ... }`: its
+  samples along the input range and its stored size. kbcode takes `kb.curve(...)` for mouse keys, gamepad settings, axisDepth, a
+  sequence move and `kb.onKeyboard(fn, { curves })` (`curve('name', x)` on the keyboard, open firmware VM 5).
+  Integer maths in `kb.onKeyboard` (open firmware VM 6): `sin(a)` / `cos(a)` (a in 65536ths of a turn) -> x 32768,
+  `pow(t, p)` (t x 32768, p hundredths), `sqrt(v)`, `exp2(x)` (x 65536ths) / `log2(v)` (-> x 65536), `atan2(y, x)` -> 0..65535; constant
+  arguments are worked out on the PC (KBCODE.md "Maths").
 - **Settings and profiles:** `set_profile`, `set_options`, `set_firmware_options`, `set_polling_rate`, `set_scan_timing`,
-  `export_profile`, `import_profile`.
-- **Gamepad:** `get_board_gamepad`, `set_board_gamepad`.
-- **Host-driven (live, not saved):** `claim_keys`, `inject_keys`, `play_sequence`, `stop_sequence`.
+  `export_profile`, `import_profile`; My profiles on this PC: `list_saved_profiles`, `save_profile_to_library`,
+  `load_saved_profile`, `swap_profiles`, `set_profile_label`, `delete_saved_profile`, `set_profile_rules` (app-linked switching).
+  `factory_reset` (confirm `"reset all"`, see rule 8).
+- **Gamepad:** `get_board_gamepad`, `set_board_gamepad` (`output`: hid = game controller that works everywhere, xinput = Xbox controller for Windows games, off; a change reconnects the keyboard, Fn+Ctrl+X switches hid / xinput on the keyboard; kbcode `kb.gamepadMode({ output })`).
+- **On-board settings and indicators** (open firmware, feature `indicators`): `get_onboard`, `set_onboard`: the
+  Fn+Enter settings mode on / off and its timeout, learn %, key tester chatter window, and the indicator lights
+  (active modes on the number keys, profile flash, Num Lock on N, fault on Esc) with every colour. The mode itself
+  is used on the keyboard (Fn+Enter, tap keys, Enter, type 1 2 = 1.2 mm, Enter); what it saves shows in `get_switches`.
+- **Programs on the keyboard** (open firmware with the script VM, caps `script`): `script_status` (state, fault text, sizes),
+  `stop_script`, `start_script`, `read_script_source` (the kbcode / rules / blocks setup stored with it). A program is made by
+  `run_kb_code` with `kb.onKeyboard(...)`; `key_actions_on_vm` runs key action rules on the VM instead of the native engine
+  (experimental, replaces the program; `apply: false` only compiles).
+- **Self-test** (firmware built with the temporary test tool, caps `selfTest`): `run_self_test` (see rule 8).
+- **Host-driven (live, not saved):** `claim_keys`, `inject_keys`, `play_sequence`, `stop_sequence`,
+  `get_sequence_status` (with text: checks a sequence without the keyboard).
 - **Games plugin:** `get_games`, `set_game_mode`, `play_game`.
+- **Wooting Analog SDK plugin:** `get_analog_sdk_plugin` (read only, no keyboard: is the native SDK plugin installed, depth -> 0..1, the key -> HID usage table it reports; `plugins/analog-sdk/README.md`).
+- **Feature gallery:** `list_features` (every feature: firmware parts with flash / RAM cost and whether the keyboard has
+  them, programs, app plugins, built-in features with their tools), `set_feature_enabled` (an app plugin on / off: takes
+  effect when the app restarts; a firmware part: only marks it for the next build, the user builds and flashes in the web UI;
+  kind `program`, id `main`: runs or stops the program on the keyboard at once).
 
 ## kbcode recipes
 

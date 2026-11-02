@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "area": "stock",
+  "about": "Gen2 settings every board has (stock firmware and the open firmware alike): profile, polling rate, sleep timers, lighting, keyboard options, keymaps, macros, per-key pictures, advanced-key action bytes and the magnetic-switch columns.",
+  "blocks": [
+    { "id": "profile", "frame": "bit7", "get": [132], "set": [4], "base": 1, "size": 1,
+      "note": "op 0x84 read / 0x04 write; written with writeSetting pacing",
+      "fields": [
+        { "name": "profile", "at": 1, "type": "u8", "min": 0, "max": 3, "label": "Profile",
+          "error": "profile must be 0..3", "help": "the active profile; each has its own keymap and switch settings" } ] },
+
+    { "id": "reportRate", "frame": "bit7", "get": [131], "set": [3, 0], "base": 2, "size": 1,
+      "note": "op 0x83 read / 0x03 write [3, 0, code]; the reply's [2] is the code",
+      "fields": [
+        { "name": "pollingRateHz", "at": 2, "type": "enum", "values": [8000, 4000, 2000, 1000, 500, 250, 125], "unit": "Hz",
+          "label": "Polling rate", "readUnknown": null,
+          "error": "polling rate must be one of 8000, 4000, 2000, 1000, 500, 250, 125" } ] },
+
+    { "id": "sleep", "frame": "bit7", "get": [145], "base": 8, "size": 8,
+      "note": "op 0x91, read only (get_info shows it)",
+      "fields": [
+        { "name": "sleepBt", "at": 8, "type": "u16", "unit": "s", "label": "Sleep (Bluetooth)" },
+        { "name": "sleep24", "at": 10, "type": "u16", "unit": "s", "label": "Sleep (2.4 GHz)" },
+        { "name": "deepBt", "at": 12, "type": "u16", "unit": "s", "label": "Deep sleep (Bluetooth)" },
+        { "name": "deep24", "at": 14, "type": "u16", "unit": "s", "label": "Deep sleep (2.4 GHz)" } ] },
+
+    { "id": "lighting", "frame": "bit8", "get": [135], "set": [7], "base": 1, "size": 7, "codec": "lighting",
+      "note": "op 0x87 read / 0x07 write. Byte 4 low nibble = colour flags: 0..6 preset colour (red, orange, yellow, green, cyan, blue, magenta), 7 the packet's RGB, 8 rainbow; modes 20 / 22 (music) invert it (0 rainbow, 4 colour), mode 21 (screen colour) sends flags 0 and option 0. Mode 13 shows picture 0..4 (option). Open-firmware modes 0x40..0x59 (protocol/open.js OPEN_LIGHT_MODES, gated by CAPS) are accepted besides 1..22. The 'lighting' codec does the flags nibble and those mode rules; the rest is the field table.",
+      "fields": [
+        { "name": "mode", "at": 1, "type": "u8", "label": "Effect", "help": "1..22, or an open-firmware mode 0x40..0x59 (checked by the lighting codec)" },
+        { "name": "speed", "at": 2, "type": "u8", "flip": 4, "min": 0, "max": 4, "label": "Speed", "error": "speed must be 0..4" },
+        { "name": "brightness", "at": 3, "type": "u8", "min": 0, "max": 4, "label": "Brightness", "error": "brightness must be 0..4" },
+        { "name": "option", "at": 4, "type": "u8", "shift": 4, "mask": 15, "min": 0, "max": 15, "default": 0, "label": "Option", "error": "option must be 0..15" },
+        { "name": "rainbow", "at": 4, "type": "bool", "group": "colourFlags", "default": false },
+        { "name": "presetColour", "at": 4, "type": "u8", "group": "colourFlags", "min": 0, "max": 6, "default": null },
+        { "name": "r", "at": 5, "type": "u8", "min": 0, "max": 255, "writeCap": 250, "default": 0, "error": "r must be 0..255" },
+        { "name": "g", "at": 6, "type": "u8", "min": 0, "max": 255, "writeCap": 250, "default": 0, "error": "g must be 0..255" },
+        { "name": "b", "at": 7, "type": "u8", "min": 0, "max": 255, "writeCap": 250, "default": 0, "error": "b must be 0..255" } ],
+      "groups": { "colourFlags": { "codec": "ledFlags", "json": ["rainbow", "presetColour"] } } },
+
+    { "id": "options", "frame": "bit7", "get": [137], "set": [9], "base": 1, "size": 5, "checkOrder": ["rtStability", "fnIndex"],
+      "note": "op 0x89 read / 0x09 write (vendor setKBOption). The write sends 0 in byte 1 (os is read only).",
+      "fields": [
+        { "name": "os", "at": 1, "type": "enum", "values": ["win", "mac", "ios", "android"], "readOnly": true, "writeAs": 0 },
+        { "name": "fnIndex", "at": 2, "type": "u8", "min": 0, "max": 255, "error": "bad fnIndex", "help": "kept as read" },
+        { "name": "antiMistouch", "at": 3, "type": "bool", "label": "Accidental-touch protection" },
+        { "name": "rtStability", "at": 4, "type": "enum", "values": [0, 25, 50, 75, 100, 125], "readUnknown": 0,
+          "label": "Rapid-trigger stability", "error": "rtStability is 0..125 in steps of 25" },
+        { "name": "wasdSwap", "at": 5, "type": "bool", "label": "Swap WASD and arrows" } ] }
+  ],
+  "tables": [
+    { "id": "keymap", "frame": "bit7", "transport": "queryPage",
+      "read": [138, "$profile", 255, "$page", "$sublayer"], "pages": 8, "data": 0, "page": 64,
+      "writeOne": [10, "$profile", "$slot", 0, 0, 1, "$sublayer"], "writeData": 8, "writeTransport": "writeSetting",
+      "record": 4, "count": 128, "codec": "keyValue",
+      "note": "op 0x8A read (raw 64-byte pages, no header) / 0x0A write one slot, value at [8..11]. sublayer 0 is the keymap, 1..3 hold advanced-key bindings. Value = 4 bytes (keys.js parseKey); [9, mode, n, 0] macro n (n <= 15), [11, 0, n, 0] text key n (n <= 63)." },
+
+    { "id": "fnKeymap", "frame": "bit7", "transport": "queryPage",
+      "read": [144, "$os", "$profile", 255, "$page"], "pages": 8, "data": 0, "page": 64,
+      "writeOne": [16, "$os", "$profile", "$slot"], "writeData": 8, "writeTransport": "writeSetting",
+      "record": 4, "count": 128, "codec": "keyValue",
+      "params": { "os": { "values": ["win", "mac", "android", "ios"], "error": "os is win, mac, android or ios" } },
+      "note": "op 0x90 read / 0x10 write. All-zero value = falls through to the base layer." },
+
+    { "id": "macros", "frame": "bit7", "transport": "queryPage", "writeTransport": "flash",
+      "read": [139, "$getIndex", "$page"], "pages": 4, "data": 0, "page": 64,
+      "write": [11, "$index", "$page", 56, "$last"], "writeData": 8, "writePage": 56, "writePages": "used",
+      "record": 256, "count": 16, "index": { "name": "index", "min": 0, "max": 15, "error": "macro index is 0..15" },
+      "codec": "macro",
+      "note": "op 0x8B read / 0x0B write (flash paced, as many 56-byte pages as the body needs, $last on the final one). Read index: macro n even -> n / 2; odd -> 8 + (n - 1) / 2 on the open firmware, unreadable on stock (it reads at twice the stride it stores). Body: [repeat u16] then steps [usage, down<<7 | delay 1..127] or [usage, down<<7, delay u16] for delays >= 128 ms; 256 bytes at most; 0xFF 0xFF = erased." },
+
+    { "id": "pictures", "frame": "bit7", "transport": "flash",
+      "write": [12, "$index", 255, "$page", "$len", "$last"], "data": 8, "pages": 7, "page": 56, "lastPage": 42, "lenPerPage": true,
+      "record": 378, "count": 5, "index": { "name": "picture", "min": 0, "max": 4, "error": "picture slot is 0..4" },
+      "fields": [ { "name": "rgb", "at": 0, "type": "rgb", "repeat": 126, "stride": 3, "help": "slot n's colour at n * 3" } ],
+      "note": "op 0x0C, write only: 7 pages (6 x 56 + 42 bytes), $len = bytes in that page. Lighting mode 13 shows one (option = picture)." },
+
+    { "id": "dksActions", "frame": "bit7", "transport": "flash",
+      "writeOne": [101, 8, 0, "$slot", "$last"], "writeData": 8, "record": 4, "count": 128,
+      "fields": [ { "name": "cells", "at": 0, "type": "u8", "repeat": 4, "help": "one byte per DKS sub-layer: four 2-bit cells (press past 1, press past 2, release past 2, release past 1), 0 none, 1 tap, 2 press, 3 hold" } ],
+      "note": "hall sub-op 8 (0x65), single slot only. The bound keys live in keymap sub-layers 0..3; the trigger points in the DKS_START (4) / actuation columns." },
+
+    { "id": "dksAll", "frame": "bit7", "transport": "queryPage", "read": [229, 10, 1, "$page"], "pages": 8, "data": 0, "page": 64,
+      "record": 4, "count": 128, "codec": "planar",
+      "note": "hall sub-op 10 (0xE5), read only: every slot's 4 DKS action bytes, planar (byte i of slot s at i * 128 + s)." }
+  ],
+  "perKey": [
+    { "id": "actuation", "column": 0, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0.1, "max": 3.4, "fw": { "store": "mag_press", "factory": "MG_DEF_MAG_PRESS", "scale": 2 } },
+    { "id": "release", "column": 1, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0.1, "max": 3.4, "fw": { "store": "mag_lift", "factory": "MG_DEF_MAG_LIFT", "scale": 2 } },
+    { "id": "rtPress", "column": 2, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0.01, "max": 4, "fw": { "store": "mag_rt_press", "factory": "MG_DEF_MAG_RT_PRESS", "scale": 2 } },
+    { "id": "rtRelease", "column": 3, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0.01, "max": 4, "fw": { "store": "mag_rt_lift", "factory": "MG_DEF_MAG_RT_LIFT", "scale": 2 } },
+    { "id": "dksStart", "column": 4, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0.1, "max": 4, "json": false, "fw": { "store": "mag_dks_start", "factory": 0, "scale": 2, "dirty": "adv_dirty" } },
+    { "id": "modTapTime", "column": 5, "type": "u8", "json": false, "help": "mod-tap hold time / 10 ms", "fw": { "store": "mag_modtap", "factory": 20, "dirty": "adv_dirty" } },
+    { "id": "deadZone", "column": 6, "type": "u16", "unit": "mm", "scale": "unitMm", "min": 0, "max": 3.4, "fw": { "store": "mag_dead", "factory": 0, "scale": 2, "dirty": "adv_dirty" } },
+    { "id": "mode", "column": 7, "type": "u8", "bits": { "rapidTrigger": 128, "continuousRt": 64, "kind": 63 },
+      "fw": { "store": "mag_mode", "factory": 0 },
+      "kinds": { "normal": 0, "dks": 2, "modtap": 3, "toggle": 4, "toggleRepeat": 5, "snap": 7 },
+      "help": "bit 7 rapid trigger, bit 6 continuous rapid trigger (open firmware only; stock leaves it 0), bits 0..5 the advanced-key kind" },
+    { "id": "snapPartner", "column": 9, "type": "u8", "json": false, "help": "snap tap partner slot, 255 = none", "fw": { "store": "mag_partner", "factory": 255, "dirty": "adv_dirty" } }
+  ],
+  "commands": [
+    { "id": "identify", "frame": "bit7", "bytes": [143], "note": "op 0x8F: reply [1..2] board id LE, [3..6] 0 on stock (the open firmware: boot stage, loop counter), [7..8] firmware revision LE" },
+    { "id": "travelStream", "frame": "bit7", "bytes": [27, "$on"], "transport": "send", "note": "op 0x1B: 1 starts / 0 stops the travel input reports (commands.travel); RAM flag only, not saved" },
+    { "id": "screenColor", "frame": "bit7", "bytes": [14, "$r", "$g", "$b"], "transport": "send", "note": "op 0x0E: lighting mode 21's one colour, streamed (25-50 Hz), not saved" },
+    { "id": "audioViz", "frame": "bit7", "bytes": [13], "data": "16 band levels 0..6 at [8..23]; the board sums adjacent pairs into 8 columns", "transport": "send", "note": "op 0x0D: lighting modes 20 / 22, streamed, not saved" }
+  ],
+  "perKeyTransport": {
+    "read": [229, "$column", 1, "$page"], "readTransport": "queryPage", "readPage": 64,
+    "write": [101, "$column", 1, "$page", "$last"], "writeOne": [101, "$column", 0, "$slot", "$last"],
+    "data": 8, "page": 56, "transport": "flash", "frame": "bit7",
+    "note": "0xE5 read: raw 64-byte pages (u16 columns 4 pages, u8 columns 2). 0x65 write: bulk 56 bytes per page (28 u16 or 56 u8), $last = 1 on the final page of the final column of a batch; one slot: value at [8] (u16: [8..9]). Wire value = round(mm / unitMm), unitMm 0.005 for revision >= 0x500, 0.01 from 0x300, else 0.1. mm is clamped into min..max on write; untouched values go back as read."
+  }
+}

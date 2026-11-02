@@ -4,13 +4,12 @@
 // since the steps belong to the profile they were made in.
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
   const MAX = 50;
   const done = [], undone = [];
   let running = false, profile = null;
 
   function refresh() {
-    const u = App.$('#undo'), r = App.$('#redo');
+    const u = document.getElementById('undo'), r = document.getElementById('redo');
     if (!u) return;
     u.disabled = running || !done.length;
     r.disabled = running || !undone.length;
@@ -26,7 +25,7 @@
   }
 
   async function step(from, to, dir) {
-    if (running || !from.length || !App.ui.confirmLeave()) return;
+    if (running || !from.length || !App.ui.confirmLeave(() => step(from, to, dir))) return;
     const h = from.pop();
     running = true;
     refresh();
@@ -52,23 +51,20 @@
     get running() { return running; },
   };
 
-  App.views.history = {
-    init() {
-      App.$('#undo').onclick = App.history.undo;
-      App.$('#redo').onclick = App.history.redo;
-      document.addEventListener('keydown', (e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-        if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;   // their own undo
-        const k = e.key.toLowerCase();
-        if (k === 'z' && !e.shiftKey) { e.preventDefault(); App.history.undo(); }
-        else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); App.history.redo(); }
-      });
-      window.addEventListener('statechange', () => {
-        if (profile !== null && App.st.profile !== profile) { done.length = 0; undone.length = 0; }
-        profile = App.st.profile;
-        refresh();
-      });
-      refresh();
-    },
-  };
+  // the shell's Undo / Redo buttons (index.html, before this script) and Ctrl+Z / Ctrl+Y
+  document.getElementById('undo').onclick = App.history.undo;
+  document.getElementById('redo').onclick = App.history.redo;
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;   // their own undo
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); App.history.undo(); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); App.history.redo(); }
+  });
+  window.addEventListener('statechange', () => {
+    if (profile !== null && App.st.profile !== profile) { done.length = 0; undone.length = 0; }
+    profile = App.st.profile;
+    refresh();
+  });
+  refresh();
 })();

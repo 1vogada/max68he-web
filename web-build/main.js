@@ -96,8 +96,8 @@ function connectBar() {
 document.addEventListener('DOMContentLoaded', async () => {
   document.documentElement.dataset.web = '1';
   const bar = connectBar();
-  // the desktop flash panel appears when the page initialises (maintenance.js); ours goes after it
-  for (let i = 0; i < 50 && !webFlash.mount(); i++) await new Promise((r) => setTimeout(r, 200));
+  // the desktop flash panel appears when the Update page first opens (pages/updates.js loads then); ours goes after it
+  if (!webFlash.mount()) window.addEventListener('pagechange', function once() { if (webFlash.mount()) window.removeEventListener('pagechange', once); });
   const sync = () => { bar.hidden = hid.devices().length > 0; };
   await ready;
   sync();

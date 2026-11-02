@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "area": "sequences",
+  "about": "Play sequence: the keyboard plays a timed list of key and mouse input on its own clock. Older open firmware: 0xEF with a RAM buffer (caps 'sequence'); script VM 5 (caps 'seqProgram'): the steps are a section of the program (same 5 bytes a step, script_seq.h), played with 0xED 8. Text form and timeline: src/features/sequences/sequence.js.",
+  "blocks": [
+    { "id": "sequenceStatus", "frame": "host", "get": [239, 0], "base": 8, "size": 9, "needs": "sequence",
+      "note": "every 0xEF reply carries this status; [2] = result: 0 ok, 1 busy (a sequence is playing), 2 chunk out of order, 3 too many steps, 4 bad step, 5 nothing loaded, 6 unknown command",
+      "fields": [
+        { "name": "playing", "at": 8, "type": "bool" },
+        { "name": "stopOnKey", "at": 9, "type": "bool", "bit": 0 },
+        { "name": "step", "at": 10, "type": "u16" },
+        { "name": "steps", "at": 12, "type": "u16" },
+        { "name": "capacity", "at": 14, "type": "u16" },
+        { "name": "ended", "at": 16, "type": "enum", "values": [null, "done", "stopped", "key pressed", "blocked", "cleared"], "readUnknown": null } ] },
+    { "id": "sequenceVmStatus", "frame": "host", "get": [237, 8, 0], "base": 8, "size": 9, "needs": "seqProgram",
+      "note": "script VM 5 (0xED 8, script_seq.h): the same status bytes as 0xEF; [2] = result: 0 ok, 3 unknown op, 5 nothing to play (no sequence in the program, or it is not running), 255 older VM. capacity = the most steps a program holds; ended 'cleared' = a new program replaced it",
+      "fields": [
+        { "name": "playing", "at": 8, "type": "bool" },
+        { "name": "stopOnKey", "at": 9, "type": "bool", "bit": 0 },
+        { "name": "step", "at": 10, "type": "u16" },
+        { "name": "steps", "at": 12, "type": "u16" },
+        { "name": "capacity", "at": 14, "type": "u16" },
+        { "name": "ended", "at": 16, "type": "enum", "values": [null, "done", "stopped", "key pressed", "blocked", "cleared"], "readUnknown": null } ] }
+  ],
+  "tables": [
+    { "id": "sequence", "frame": "host", "write": [239, 2, "$startLo", "$startHi", "$n"], "data": 8, "perPage": 11, "record": 5, "count": 512, "needs": "sequence",
+      "fields": [
+        { "name": "delay", "at": 0, "type": "u16", "unit": "ms", "help": "pause before this step" },
+        { "name": "type", "at": 2, "type": "enum", "values": ["wait", "down", "up", "release", "mouseDown", "mouseUp", "move", "wheel", "glide", "glideArg"] },
+        { "name": "a", "at": 3, "type": "u8" },
+        { "name": "b", "at": 4, "type": "u8" } ],
+      "note": "APPEND chunks of 11 steps, in order from start 0 (after CLEAR). glide = a mouse glide's header step, glideArg its 2 or 4 argument steps (caps 'sequenceGlide')." }
+  ],
+  "commands": [
+    { "id": "sequenceClear", "frame": "host", "bytes": [239, 1] },
+    { "id": "sequencePlay", "frame": "host", "bytes": [239, 3, "$stopOnKey"] },
+    { "id": "sequenceStop", "frame": "host", "bytes": [239, 4] },
+    { "id": "sequenceVmPlay", "frame": "host", "bytes": [237, 8, 1, "$flags"], "note": "flags bit0 stop on a key press, bit1 the program's own sequence (kept; playSequence() plays it) instead of the one-off" },
+    { "id": "sequenceVmStop", "frame": "host", "bytes": [237, 8, 2] }
+  ]
+}

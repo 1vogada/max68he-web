@@ -3,10 +3,13 @@
 // and by the Macros-tab preview (web/sequence.js) in the browser.
 (() => {
   // name -> firmware curve id (step arg2 byte 0)
-  const CURVE_IDS = { linear: 0, easeIn: 1, easeOut: 2, easeInOut: 3, sine: 4, expo: 5, smooth: 6, points: 7 };
+  // (| 0x80 = inverted, INVERT); every one is a curve.c shape on the keyboard (glide.c)
+  const CURVE_IDS = { linear: 0, easeIn: 1, easeOut: 2, easeInOut: 3, sine: 4, expo: 5, smooth: 6, points: 7, sqrt: 8, steps: 9 };
+  const INVERT = 0x80;
   const CURVE_NAMES = Object.keys(CURVE_IDS);
-  // default P (ease) / K (expo); the firmware gets it * 100 as an int16
+  // default P (ease, 0.1..25.5) / K (expo); the firmware gets it * 100 as an int16; steps: n levels (2..255)
   const DEFAULT_POWER = { easeIn: 2, easeOut: 2, easeInOut: 2, expo: 5 };
+  const DEFAULT_STEPS = 4;
 
   // The polyline through 4 points (0..255 each), like the gamepad custom curve: y0 before x0,
   // y3 after x3, equal x = a step (its upper end).
@@ -20,10 +23,12 @@
     return (y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)) / 255;
   }
 
-  // curve: name or id; param: P for ease curves, K for expo (the real value, not * 100)
-  function glideCurve(curve, param, points) {
+  // curve: name or id (| INVERT); param: P for ease curves, K for expo (the real value, not * 100), n for steps
+  function glideCurve(curve, param, points, invert) {
+    if (typeof curve === 'number' && curve & INVERT) { curve &= ~INVERT; invert = true; }
+    if (invert) { const f = glideCurve(curve, param, points); return (t) => 1 - f(t); }
     const name = typeof curve === 'number' ? CURVE_NAMES[curve] : curve;
-    const p = param ?? DEFAULT_POWER[name];
+    const p = param ?? (name === 'steps' ? DEFAULT_STEPS : DEFAULT_POWER[name]);
     switch (name) {
       case 'linear': return (t) => t;
       case 'easeIn': return (t) => t ** p;
@@ -33,6 +38,8 @@
       case 'expo': return (t) => Math.expm1(p * t) / Math.expm1(p);
       case 'smooth': return (t) => t * t * (3 - 2 * t);
       case 'points': return (t) => polyline(points, t);
+      case 'sqrt': return (t) => Math.sqrt(t);
+      case 'steps': return (t) => Math.min(p - 1, Math.floor(t * p)) / (p - 1);
       default: throw new Error(`unknown glide curve "${curve}"`);
     }
   }
@@ -49,7 +56,7 @@
     return [r(m.dx * f), r(m.dy * f)];
   }
 
-  const api = { CURVE_IDS, CURVE_NAMES, DEFAULT_POWER, glideCurve, movePos, polyline };
+  const api = { CURVE_IDS, CURVE_NAMES, DEFAULT_POWER, DEFAULT_STEPS, INVERT, glideCurve, movePos, polyline };
   if (typeof module !== 'undefined') module.exports = api;
   else { window.App = window.App || {}; window.App.glide = api; }
 })();

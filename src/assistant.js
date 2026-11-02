@@ -21,7 +21,8 @@ const redact = (s) => String(s).replace(/\bsk-[\w-]+/g, 'sk-…');
 
 // read-only: runs without asking; never: refused whatever the user says
 const readOnly = (name, args) => /^(get_|list_)/.test(name) || (name === 'run_kb_code' && args?.apply !== true);
-const never = (name) => /flash/i.test(name);
+// (set_mode_flash is the mode's LED flash, not a firmware flash)
+const never = (name) => /flash/i.test(name) && name !== 'set_mode_flash';
 
 // The skill, then the kbcode guide and API (docs/KBCODE.md, docs/kb.d.ts), so it can write scripts.
 function systemPrompt(file = SKILL) {
@@ -36,8 +37,9 @@ function systemPrompt(file = SKILL) {
 
 const resultText = (r) => (r.content ?? []).map((c) => c.text ?? '').join('\n');
 
-// One chat (the page has one). conn: the web server's keyboard connection; fetch: injectable for tests.
-function createAssistant({ conn, fetch = globalThis.fetch, keyFile = secrets.FILE, skillFile = SKILL } = {}) {
+// One chat (the page has one). conn: the web server's keyboard connection; mcpHost: createMcpServer's host (mcp.js);
+// fetch: injectable for tests.
+function createAssistant({ conn, mcpHost, fetch = globalThis.fetch, keyFile = secrets.FILE, skillFile = SKILL } = {}) {
   let client = null, tools = null, messages = [], queue = [], pending = null, rounds = 0, busy = false, seq = 0, sawMaps = false;
 
   async function connect() {
@@ -46,7 +48,7 @@ function createAssistant({ conn, fetch = globalThis.fetch, keyFile = secrets.FIL
     const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
     const { createMcpServer } = require('./mcp');
     const [a, b] = InMemoryTransport.createLinkedPair();
-    await createMcpServer({ conn }).connect(a);
+    await createMcpServer({ conn, host: mcpHost }).connect(a);
     const c = new Client({ name: 'max68he-assistant', version: '0.1.0' });
     await c.connect(b);
     tools = (await c.listTools()).tools
@@ -116,7 +118,7 @@ function createAssistant({ conn, fetch = globalThis.fetch, keyFile = secrets.FIL
         if (!readOnly(name, args)) {
           let preview = null;
           if (name === 'run_kb_code') preview = (await runTool('run_kb_code', { ...args, apply: false })).text;
-          pending = { id: `p${++seq}`, call, name, args, maps };
+          pending = { id: `p${++seq}`, call, name, args, maps, preview, code };
           events.push({ type: 'pending', id: pending.id, name, args, preview, code });
           return events;
         }
@@ -144,7 +146,8 @@ function createAssistant({ conn, fetch = globalThis.fetch, keyFile = secrets.FIL
   }
 
   return {
-    status: () => ({ key: secrets.deepseekStatus(keyFile), pending: pending && { id: pending.id, name: pending.name } }),
+    // pending: the whole card, so a reloaded page can show it again (else every message is refused)
+    status: () => ({ key: secrets.deepseekStatus(keyFile), pending: pending && { id: pending.id, name: pending.name, args: pending.args, preview: pending.preview, code: pending.code } }),
     setKey: (key) => secrets.setDeepseekKey(key, keyFile),
     clearKey: () => secrets.clearDeepseekKey(keyFile),
     chat: (text) => exclusive(async (events) => {

@@ -109,7 +109,7 @@ test('acceptance, down to the bytes: the blocks-built mouse mode writes the same
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'ka-mouse-mode.json'), 'utf8'));
   // Ivo's example shares the speed between the arrows; the fixture may predate the field
   for (const m of fixture.maps) for (const r of m.rules) if ('mouseKeys' in r.do && r.do.shareSpeed === undefined) Object.assign(r.do, { shareSpeed: true, keepMs: 150 });
-  try { require('../src/key-actions').parseSpec({ key: 'Up', rules: [{ when: 'press', do: { mouseKeys: 'up', shareSpeed: true } }] }); } catch (e) {
+  try { require('../src/features/key-actions/spec').parseSpec({ key: 'Up', rules: [{ when: 'press', do: { mouseKeys: 'up', shareSpeed: true } }] }); } catch (e) {
     if (/shareSpeed|unknown field/i.test(e.message)) return t.skip(`the driver doesn't know shareSpeed yet (engine 3, fork 1): ${e.message}`);
     throw e;
   }
@@ -240,4 +240,14 @@ test('flash block: "flash the hold bar N times in colour" compiles to { flash, t
   assert.ok(warn({ TIMES: 2, COLOR: '#000000' }, { flash: true }).some((w) => /Black can't flash/.test(w)));
   assert.deepStrictEqual(K.allowedModes('hold', { flash: true }), ['press']);
   assert.strictEqual(K.ruleSlots(K.newBlock({ key: 'P', do: { flash: true } })), 1);
+});
+
+test('more keys than the key action table holds: a warning on the blocks of the keys past the limit', () => {
+  const ws = exampleWorkspace();                                   // 8 keys
+  assert.deepStrictEqual(B.compile(ws, { modes: MODES, maxKeys: 8 }).warnings, {});
+  const r = B.compile(ws, { modes: MODES, maxKeys: 6 });
+  const msgs = Object.values(r.warnings).flat();
+  assert.strictEqual(msgs.filter((m) => /^Only 6 keys can have blocks/.test(m)).length, 2);
+  assert.ok(msgs.some((m) => /key 7\./.test(m)) && msgs.some((m) => /key 8\./.test(m)));
+  assert.strictEqual(r.ok, false);
 });

@@ -56,8 +56,10 @@ test('text errors: curve, P, K, T, points, numbers, ranges', () => {
   bad('move 1 1 over 1s ease sideways', /ease in, ease out or ease inout/);
   bad('move 1 1 over 1s ease', /ease in, ease out or ease inout/);
   bad('move 1 1 over 1s ease in fast', /P "fast" is not a number/);
-  bad('move 1 1 over 1s ease in 0.2', /ease P is within 0.3..8/);
-  bad('move 1 1 over 1s ease out 8.1', /ease P is within 0.3..8/);
+  bad('move 1 1 over 1s ease in 0.09', /ease P is within 0.1..25.5/);
+  bad('move 1 1 over 1s ease out 25.6', /ease P is within 0.1..25.5/);
+  bad('move 1 1 over 1s steps 1', /steps is within 2..255/);
+  bad('move 1 1 over 1s sqrt 2', /unexpected "2"/);
   bad('move 1 1 over 1s ease in 2 3', /unexpected "3"/);
   bad('move 1 1 over 1s expo 0', /expo K is within -20..20 and not 0/);
   bad('move 1 1 over 1s expo 0.001', /not 0/);
@@ -97,7 +99,7 @@ test('JSON form: glides of each curve and its errors', () => {
   bad({ event: 'move', dx: 1, curve: 'sine' }, /need over/);
   bad({ event: 'move', dx: 1, over: 0 }, /glide time is 1 ms/);
   bad({ event: 'move', dx: 1, over: 70000 }, /glide time is 1 ms/);
-  bad({ event: 'move', dx: 1, over: 9, curve: 'easeIn', power: 9 }, /ease P/);
+  bad({ event: 'move', dx: 1, over: 9, curve: 'easeIn', power: 26 }, /ease P/);
   bad({ event: 'move', dx: 1, over: 9, curve: 'expo', power: 0 }, /expo K/);
   bad({ event: 'move', dx: 1, over: 9, curve: 'sine', power: 2 }, /power only goes with ease or expo/);
   bad({ event: 'move', dx: 1, over: 9, curve: 'linear', points: [] }, /points only go with the points curve/);

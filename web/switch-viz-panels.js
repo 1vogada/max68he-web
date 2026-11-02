@@ -82,11 +82,15 @@
     return App.switchViz(box);
   }
 
-  App.views.switchVizPanels = {
-    init() {
-      sw = mount('#switch-form', '#switch-note', 'sv-switch');
-      pad = mount('#analog-settings', 'h2', 'sv-pad');
-      setInterval(tick, 50);
+  // the two forms are on pages that load on their first visit: pages/switches.js and pages/analog.js
+  // call show() while their page is open (it draws at 20 fps and streams the depths) and hide() when left
+  let timer = 0;
+  App.switchVizPanels = {
+    show() {
+      if (!sw && App.$('#switch-form')) sw = mount('#switch-form', '#switch-note', 'sv-switch');
+      if (!pad && App.$('#analog-settings')) pad = mount('#analog-settings', 'h2', 'sv-pad');
+      if (!timer) timer = setInterval(tick, 50);
     },
+    hide() { clearInterval(timer); timer = 0; live(false); },
   };
 })();

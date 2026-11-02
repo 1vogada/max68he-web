@@ -12,7 +12,8 @@
   const trackers = new Set();
 
   // cleanText / savedText: for a panel that keeps its edits elsewhere (the Code tab's draft on this PC)
-  ui.track = (panel, { save, discard, saveLabel = 'Save', note = '', cleanText = 'Matches the keyboard', savedText = 'Saved to the keyboard' }) => {
+  // with: other panels whose edits this save bar saves (Blocks saves Modes): leaving from them asks too
+  ui.track = (panel, { save, discard, saveLabel = 'Save', note = '', cleanText = 'Matches the keyboard', savedText = null, with: also = [] }) => {
     const bar = document.createElement('div');
     bar.className = 'savebar';
     bar.innerHTML = `<span class="savebar-state" aria-live="polite"><span class="dot"></span><span class="txt"></span></span>
@@ -20,12 +21,13 @@
       <button type="button" class="discard">Discard</button>
       <button type="button" class="primary save">${saveLabel}</button>`;
     panel.append(bar);
-    const t = { panel, dirty: false, ready: true, why: '' };
+    const t = { panel, also, dirty: false, ready: true, why: '' };
     const sync = () => {
       panel.classList.toggle('is-dirty', t.dirty);
       q('.txt', bar).textContent = t.dirty ? 'Unsaved changes' : cleanText;
       q('.savebar-note', bar).textContent = t.dirty ? note : t.why;
       q('.save', bar).disabled = !t.dirty || !t.ready;
+      q('.save', bar).title = !t.dirty ? 'Nothing changed yet' : !t.ready ? t.why : '';   // a disabled Save says why
       q('.discard', bar).disabled = !t.dirty;
     };
     t.mark = () => { t.dirty = true; sync(); };
@@ -33,7 +35,8 @@
     // ready = false: nothing to save to yet (no key selected); why says what to do
     t.setReady = (ready, why = '') => { t.ready = ready; t.why = ready ? '' : why; sync(); };
     t.discard = () => { discard?.(); t.clear(); };
-    t.save = () => App.busy(panel, 'Saving…', async () => { await save(); t.clear(); App.toast(savedText); });
+    // the toast names the panel ("Keyboard options: saved to the keyboard"); the console line says what changed (App.api)
+    t.save = () => App.busy(panel, `Saving ${panelName(panel)}…`, async () => { await save(); t.clear(); App.toast(savedText ?? `${panelName(panel)}: saved to the keyboard`); });
     q('.save', bar).onclick = t.save;
     q('.discard', bar).onclick = t.discard;
     const touched = (e) => { if (!e.target.closest('[data-nodirty]') && e.target.closest('input, select, textarea')) t.mark(); };
@@ -44,6 +47,8 @@
     sync();
     return t;
   };
+  // a page that unmounts drops its save bars
+  ui.untrack = (t) => { trackers.delete(t); t.panel.querySelector(':scope > .savebar')?.remove(); };
 
   const shown = (el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed';
 
@@ -61,18 +66,85 @@
     return text.replace(/\s+/g, ' ').trim() || 'this panel';
   }
 
-  // true = go ahead (nothing unsaved, or the user chose to drop it)
-  ui.confirmLeave = () => {
-    const open = [...trackers].filter((t) => t.dirty && shown(t.panel));
+  // the panel is also on the page `next` goes to (Actuation <-> Rapid trigger share one form): its edits stay
+  const staysOn = (panel, next) => Boolean(next) && (panel.closest('[data-views]')?.dataset.views ?? '').split(' ').includes(next);
+
+  // true = go ahead now (nothing unsaved). With unsaved edits it returns false and asks in the page
+  // (App.ui.ask: confirm() is blocked in embedded browsers and answered No there, so nothing happened);
+  // on "Leave without saving" the edits are dropped and then() runs, which repeats what the user did.
+  // next: the page about to open (a panel that is on it too keeps its edits)
+  ui.confirmLeave = (next, then) => {
+    if (typeof next === 'function') [next, then] = [undefined, next];
+    const open = [...trackers].filter((t) => t.dirty && [t.panel, ...t.also].some(shown) && !staysOn(t.panel, next));
     if (!open.length) return true;
     const names = open.map((t) => `"${panelName(t.panel)}"`).join(', ');
-    if (!confirm(`You have unsaved changes in ${names}. Leave without saving them?`)) return false;
-    open.forEach((t) => t.discard());
-    return true;
+    ui.ask(`You have unsaved changes in ${names}. Leave without saving them?`, { ok: 'Leave without saving', cancel: 'Stay', danger: true }).then((yes) => {
+      if (!yes) return;
+      open.forEach((t) => t.discard());
+      App.log?.info('ui', `unsaved changes dropped: ${names}`);
+      then?.();
+    });
+    return false;
   };
 
   // any panel with unsaved edits (pages that refresh on their own wait for these)
   ui.anyDirty = () => [...trackers].some((t) => t.dirty);
+
+  // A yes / no question in the page itself -> Promise<boolean>. Use it instead of confirm(): some
+  // browsers (embedded ones, the Claude browser pane) block native dialogs and confirm() answers
+  // false without asking, which made Apply / Flash / Reset do nothing there.
+  // The answer comes from the button click itself: the dialog's 'close' event never fired in a
+  // backgrounded browser pane, so OK did nothing there.
+  function dialog(d, resolve, empty) {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      if (d.open) d.close();
+      d.remove();
+      App.log?.debug('ui', `asked: ${d.querySelector('.ask-text')?.textContent?.slice(0, 80)} -> ${v === empty ? 'no' : 'yes'}`);
+      resolve(v);
+    };
+    d.addEventListener('cancel', () => finish(empty));   // Esc
+    d.addEventListener('close', () => finish(empty));
+    document.body.append(d);
+    d.showModal();
+    return finish;
+  }
+
+  ui.ask = (message, { ok = 'OK', cancel = 'Cancel', danger = false } = {}) => new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'ask';
+    d.innerHTML = '<p class="ask-text"></p><div class="row-buttons"><button type="button" class="ask-no"></button><button type="button" class="ask-yes"></button></div>';
+    d.querySelector('.ask-text').textContent = message;
+    const yes = d.querySelector('.ask-yes'), no = d.querySelector('.ask-no');
+    yes.textContent = ok; no.textContent = cancel;
+    yes.classList.add(danger ? 'danger' : 'primary');
+    const finish = dialog(d, resolve, false);
+    yes.onclick = () => finish(true);
+    no.onclick = () => finish(false);
+    yes.focus();
+  });
+
+  // A text question in the page -> Promise<string | null> (null = Cancel). Instead of prompt(), which
+  // embedded browsers block (it answered null there, so "New mode" and "Rename" did nothing).
+  ui.prompt = (message, value = '', { ok = 'OK', cancel = 'Cancel', maxLength = 64 } = {}) => new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'ask';
+    d.innerHTML = '<form><label class="field"><span class="ask-text"></span><input type="text" data-nodirty></label>'
+      + '<div class="row-buttons"><button type="button" class="ask-no"></button><button type="submit" class="ask-yes primary"></button></div></form>';
+    d.querySelector('.ask-text').textContent = message;
+    const input = d.querySelector('input');
+    input.value = value;
+    input.maxLength = maxLength;
+    const yes = d.querySelector('.ask-yes'), no = d.querySelector('.ask-no');
+    yes.textContent = ok; no.textContent = cancel;
+    const finish = dialog(d, resolve, null);
+    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); finish(input.value); };
+    no.onclick = () => finish(null);
+    input.focus();
+    input.select();
+  });
 
   window.addEventListener('beforeunload', (e) => {
     if ([...trackers].some((t) => t.dirty)) { e.preventDefault(); e.returnValue = ''; }
@@ -294,6 +366,18 @@
   };
   ui.closePicker = closePicker;
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
+
+  // ---- small shared helpers (one copy for every page) ------------------------------------
+
+  ui.esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  ui.mm = (v) => `${Number(v).toFixed(2)} mm`;
+  ui.hex = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;          // [r, g, b] -> '#rrggbb'
+  ui.rgb = (hex) => { const v = parseInt(String(hex).replace('#', ''), 16); return [v >> 16, (v >> 8) & 255, v & 255]; };
+  // a <dl> of facts: { label: value }
+  ui.facts = (dl, facts) => {
+    dl.replaceChildren(...Object.entries(facts).flatMap(([k, v]) => [
+      Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v })]));
+  };
 
   // ---- theme ---------------------------------------------------------------------------
 

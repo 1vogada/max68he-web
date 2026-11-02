@@ -4,14 +4,14 @@
 (() => {
   const App = (window.App = window.App || {});
   const K = () => App.keyBlocksCore;
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = App.ui.esc;
   let bound = null;                               // the api of key-blocks.js, for the list's buttons
 
   // "Make a mode", like Scratch's "Make a variable": the first unused of the 3 gets the name
-  function makeMode(api) {
+  async function makeMode(api) {
     const free = api.modes.find((m) => !m.name);
     if (!free) { App.toast('All 3 modes are in use: rename or delete one on the Modes tab', true); return; }
-    const name = prompt('Name of the new mode (for example: Mouse)', '')?.trim();
+    const name = (await App.ui.prompt('Name of the new mode (for example: Mouse)', '', { ok: 'Make the mode', maxLength: 16 }))?.trim();
     if (!name) return;
     if (api.modes.some((m) => m.name.toLowerCase() === name.toLowerCase())) { App.toast(`There is already a mode called ${name}`, true); return; }
     free.name = name.slice(0, 16);
@@ -43,7 +43,7 @@
     }).join('');
   }
 
-  function onModes(e) {
+  async function onModes(e) {
     const row = e.target.closest('[data-mode]');
     if (!row || !bound) return;
     const m = bound.modes.find((x) => x.id === Number(row.dataset.mode));
@@ -53,14 +53,14 @@
       if (name && bound.modes.some((x) => x !== m && x.name.toLowerCase() === name.toLowerCase())) {
         App.toast(`There is already a mode called ${name}`, true); e.target.value = m.name; return;
       }
-      if (!name && bound.countBlocksOfMode(m.id) && !confirm(`Clearing the name deletes mode ${m.id}'s ${bound.countBlocksOfMode(m.id)} block(s). Go on?`)) { e.target.value = m.name; return; }
+      if (!name && bound.countBlocksOfMode(m.id) && !await App.ui.ask(`Clearing the name deletes mode ${m.id}'s ${bound.countBlocksOfMode(m.id)} block(s). Go on?`, { ok: 'Delete', danger: true })) { e.target.value = m.name; return; }
       if (!name) bound.removeBlocksOfMode(m.id);
       m.name = name;
       bound.modesChanged();
     }
     if (e.type === 'click' && act === 'delete') {
       const n = bound.countBlocksOfMode(m.id);
-      if (!confirm(`Delete mode ${m.name}${n ? ` and its ${n} block${n === 1 ? '' : 's'}` : ''}? Nothing changes on the keyboard until you save.`)) return;
+      if (!await App.ui.ask(`Delete mode ${m.name}${n ? ` and its ${n} block${n === 1 ? '' : 's'}` : ''}? Nothing changes on the keyboard until you save.`, { ok: 'Delete', danger: true })) return;
       bound.removeBlocksOfMode(m.id);
       m.name = '';
       bound.modesChanged();

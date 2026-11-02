@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('../src/protocol');
-const M = require('../src/key-modes');
-const { parseSpec, splitParts, toRecords, mergeParts, fromRecord } = require('../src/key-actions');
+const M = require('../src/features/key-actions/modes');
+const { parseSpec, splitParts, toRecords, mergeParts, fromRecord } = require('../src/features/key-actions/spec');
 const MemBar = require('../web/mem-bar');
 
 test('records: part and bank bytes, a rule names entry bank * 15 + nibble', () => {

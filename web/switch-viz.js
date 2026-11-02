@@ -10,7 +10,7 @@
 //   zones: [{ from, to, label, color }], arrows: [{ at, mm, up, label, color }] }) }
 (() => {
   const App = (window.App = window.App || {});
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const esc = App.ui.esc;
   const W = 400, H = 250, GT = 30, GB = 206, GX = 200, LX = 250;  // gauge top (0 mm) .. bottom (full travel), bar x, label column
   const CX = 80, HT = 9.8;                             // switch centre x; housing top (mm)
   const PZ = HT - 0.3, CZ = HT + 0.3, CH = CZ + 3.7;   // stem plate bottom / top, cross top at rest (mm): 3.5 mm down leaves 0.5 mm of cross out

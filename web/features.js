@@ -6,7 +6,6 @@
 // Pure logic in features-core.js.
 (() => {
   const App = (window.App = window.App || {});
-  App.views = App.views || {};
   const C = window.FeaturesCore;
 
   const panel = (id, cls, html) => {
@@ -42,6 +41,7 @@
     <details id="feat-always" hidden><summary>Always on (not switchable)</summary><ul class="small"></ul></details>`);
 
   let manifest = null, state = {}, use = {}, web = false, measureSeq = 0, measureTimer = 0, loading = null;
+  let wanted = null;          // a choice from the Feature gallery (choose()), applied once the list is here
   const $ = (s) => document.querySelector(s);
 
   function fill(el, b) {
@@ -209,6 +209,7 @@
     manifest = { features: r.features, sizes: r.sizes ?? null, alwaysOn: r.alwaysOn ?? [] };
     state = C.defaults(manifest.features);
     if (r.job?.flags && (r.job.running || r.job.ok)) Object.assign(state, r.job.flags);   // the switches match the last build
+    takeWanted();
     $('#feat-all').hidden = web;
     const always = $('#feat-always');
     always.hidden = !manifest.alwaysOn.length;
@@ -222,8 +223,8 @@
   }
 
   function init() {
-    // the Firmware page's "Features & size" tab (nav and tabs in index.html)
-    document.querySelector('.panels').append(bars, list);
+    // the Feature gallery's "Custom build" tab (pages/index.js)
+    App.page.mount('features', '').append(bars, list);
     $('#feat-all').onclick = () => { state = C.defaults(manifest.features); $('#feat-dep').hidden = true; changed(); };
     const sort = $('#feat-sort');
     C.SORTS.forEach(([v, label]) => sort.add(new Option(label, v)));
@@ -233,7 +234,6 @@
     sort.onchange = () => { try { localStorage.setItem(SORT_KEY, sort.value); } catch { /* storage off */ } redraw(); };
     $('#feat-filter').oninput = redraw;
     $('#feat-offonly').onchange = redraw;
-    window.addEventListener('statechange', () => { if (App.st.view === 'features') showCurrent(); });
   }
 
   function selection() {
@@ -243,7 +243,24 @@
     loading.then(() => { if (manifest) readUse(); });
   }
 
-  App.views.featuresPage = { init };   // not 'features': App.views[view] is a view's own hooks
-  App.features = { flags: () => ({ ...state }), available: () => Boolean(manifest) && !web, showMeasured };
-  window.addEventListener('pagechange', selection);
+  // the Feature gallery's "Build + flash this choice": its firmware switches become these switches
+  function takeWanted() {
+    if (!wanted || !manifest) return false;
+    for (const f of manifest.features) if (typeof wanted[f.id] === 'boolean') state[f.id] = wanted[f.id];
+    wanted = null;
+    return true;
+  }
+  function choose(flags) {
+    wanted = { ...flags };
+    if (takeWanted()) changed();
+    App.toast('The gallery\'s choice is set below: Build, then Flash this build');
+  }
+
+  App.features = { flags: () => ({ ...state }), available: () => Boolean(manifest) && !web, showMeasured, choose };
+  // its panels are made in init(); the firmware builder (fw-builder.js) adds its own after them
+  App.page.define('features', class extends App.Page {
+    bind() { init(); App.fwBuilder.mount(); }
+    state() { if (this.shown) showCurrent(); }
+    show() { selection(); }
+  });
 })();

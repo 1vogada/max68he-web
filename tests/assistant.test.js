@@ -70,6 +70,9 @@ test('loop: read-only tools run, a write waits for a confirm, the answer comes b
   assert.ok(r1.events[0].ok);
   const p = r1.events[2];
   assert.strictEqual(p.name, 'set_switch');
+  // a reloaded page gets the whole waiting card back from the status (else every message is refused)
+  assert.deepStrictEqual(a.status().pending, { id: p.id, name: p.name, args: p.args, preview: p.preview, code: p.code });
+  await assert.rejects(a.chat('anything else?'), /confirm or cancel the waiting change first/);
   // the request: right URL and model, key only in the header, the skill as system prompt, OpenAI tools
   assert.strictEqual(calls[0].url, API);
   assert.ok(!calls[0].url.includes(KEY));

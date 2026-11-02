@@ -12,9 +12,12 @@
 // (engine: 5) takes condition key bytes 0x80..0xFE (slot & 0x7F must not be held); older ones refuse them.
 // caps3 (CAPS word 3): with bit 9 'modeFlash' a FLASH rule (output 11) is taken with its count (mode byte)
 // 1..15; without it, or with another count, refused (3 + rule index), as the firmware does.
+// Engine 7 (engine: 7) takes a TEXT rule (output 12): mode press / tap, a = text key 0..63, b = c = 0; older
+// engines refuse output 12 (3 + rule index). From engine 6 INFO also answers the u16 sizes ([20] entries,
+// [22] used, [24] conditions, [26] bank, [27] max parts); the fake still keeps one record (part 0) per key.
 // set(slot, body) may return an error code (refused) or other bytes to store instead.
 const { Keyboard } = require('../../src/keyboard');
-const M = require('../../src/key-modes');
+const M = require('../../src/features/key-actions/modes');
 
 const KEYS = [{ slot: 14, name: 'W' }, { slot: 9, name: 'A' }, { slot: 15, name: 'S' }, { slot: 21, name: 'D' }, { slot: 3, name: 'E' }];
 const FREE = [0xff, 0xff, 0xff, 0];
@@ -47,11 +50,14 @@ function fakeKeyboard({ caps2 = 1 << 15, caps3 = 0, entries = 4, custom = true, 
     const badArg = badArgRule(body, engine);
     const flashOk = (caps3 & 0x8200) === 0x8200;
     const badFlash = rules.find((i) => (body[8 + i * 8] & 0x0f) !== 15 && body[12 + i * 8] === 11 && (!flashOk || body[9 + i * 8] < 1 || body[9 + i * 8] > 15));
+    const x = (i, k) => body[8 + i * 8 + k];   // rule i, byte k: [trigger, mode, tval lo, tval hi, out, a, b, c]
+    const badText = rules.find((i) => (x(i, 0) & 0x0f) !== 15 && x(i, 4) === 12 && (engine < 7 || ![1, 3].includes(x(i, 1)) || x(i, 5) >= 64 || x(i, 6) || x(i, 7)));
     if (slot >= 128 || body[0] !== slot) r[2] = 4;
     else if (body[1] > 6) { r[2] = 3; r[3] = 0xff; }
     else if (badCond !== undefined) { r[2] = 3; r[3] = badCond; }
     else if (badArg !== undefined) { r[2] = 3; r[3] = badArg; }
     else if (badFlash !== undefined) { r[2] = 3; r[3] = badFlash; }
+    else if (badText !== undefined) { r[2] = 3; r[3] = badText; }
     else if (!body[1]) table.delete(slot);
     else if (!table.has(slot) && table.size >= entries) r[2] = 2;
     else { table.set(slot, body); r.splice(8, 56, ...body); }
@@ -86,8 +92,9 @@ function fakeKeyboard({ caps2 = 1 << 15, caps3 = 0, entries = 4, custom = true, 
       if (p[0] !== 0xee) return r;
       r.fill(0, 2);
       const slot = p[2];
-      if (p[1] === 0) Object.assign(r, { 8: entries, 9: 6, 10: table.size, 11: 56 }, engine >= 2 && { 12: engine, 13: 15, 14: 3, 15: active });
-      if (p[1] === 1) { r[3] = slot; if (table.has(slot)) r.splice(8, 56, ...table.get(slot)); else r[2] = 1; }
+      if (p[1] === 0) Object.assign(r, { 8: entries, 9: 6, 10: table.size, 11: 56 }, engine >= 2 && { 12: engine, 13: 15, 14: 3, 15: active },
+        engine >= 6 && { 16: active, 20: entries & 0xff, 21: entries >> 8, 22: table.size, 24: 15, 26: 15, 27: 1 });
+      if (p[1] === 1) { r[3] = slot; if (table.has(slot) && !p[3]) r.splice(8, 56, ...table.get(slot)); else r[2] = 1; }   // one part per key
       if (p[1] === 2) {
         let body = p.slice(8, 64);
         const hook = set(slot, body);

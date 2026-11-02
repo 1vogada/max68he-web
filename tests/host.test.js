@@ -62,6 +62,25 @@ test('stock firmware is never sent host commands', async () => {
   assert.strictEqual(sent.length, 0);
 });
 
+test('gamepad: getBoardGamepad reads back the bindings it wrote (every 56-slot page)', async () => {
+  const table = new Array(128).fill(0);
+  const kb = new Keyboard({
+    query: async (p) => {
+      const r = [...p];
+      if (p[0] === 0xfd && p[1] === 2) for (let i = 0; i < p[3]; i++) table[p[2] + i] = p[8 + i];
+      if (p[0] === 0xfd && p[1] === 3) { r[3] = Math.min(56, 128 - p[2]); for (let i = 0; i < r[3]; i++) r[8 + i] = table[p[2] + i]; }
+      if (p[0] === 0xfd && p[1] === 0) { r[10] = 0; r[11] = 30; r[13] = 64; r[14] = 1; r[15] = 120; }
+      return r;
+    },
+    send: async () => {}, close() {},
+  });
+  kb.info = { custom: true, unitMm: 0.005 };
+  kb.getCaps = async () => ({ features: ['gamepad', 'gamepadPlus'] });
+  const want = [{ slot: 9, target: 'lx-' }, { slot: 14, target: 'ly-' }, { slot: 60, target: 'a' }, { slot: 120, target: 'b' }];
+  const out = await kb.setBoardGamepad({ bindings: want });
+  assert.deepStrictEqual(out.bindings, want);
+});
+
 test('gamepad: settings packet in centi-mm, curve index, bindings 56 per packet', () => {
   const s = P.gamepadSetPacket({ enabled: true, keysStopTyping: false, curve: 'smooth', deadzoneMm: 0.3, fullMm: 3.2, buttonMm: 1.2 });
   assert.deepStrictEqual(s.slice(0, 2), [0xfd, 1]);
@@ -76,7 +95,8 @@ test('gamepad: settings packet in centi-mm, curve index, bindings 56 per packet'
   assert.deepStrictEqual(pk[2].slice(1, 4), [2, 112, 16]);
   const back = P.parseGamepad([0xfd, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 20, 0, 0x2c, 1, 100, 0]);
   assert.deepStrictEqual(back, { enabled: true, keysStopTyping: true, curve: 'aggressive', deadzoneMm: 0.2, fullMm: 3, buttonMm: 1, targetCount: 0, mouseSpeed: 0,
-    square: false, snappy: false, antiDeadzone: 0, diagonalDeg: 0, points: [[0, 0], [85, 85], [170, 170], [255, 255]], outputType: 0 });
+    square: false, snappy: false, antiDeadzone: 0, diagonalDeg: 0, points: [[0, 0], [85, 85], [170, 170], [255, 255]], outputType: 0,
+    output: 'hid', activeOutput: 'hid', xinputFellBack: false });
   const withMouse = P.gamepadSetPacket({ curve: 'linear', deadzoneMm: 0.3, fullMm: 3.2, buttonMm: 1.2, mouseSpeed: 1200 });
   assert.strictEqual(withMouse[18], 60);
   assert.strictEqual(P.GAMEPAD_TARGETS.indexOf('wheel-down') + 1, 33);
@@ -392,7 +412,8 @@ test('gamepad plus: flags, anti-deadzone, angle, curve points at [11..22], parse
   const back = P.parseGamepad(r);
   assert.deepStrictEqual({ ...back, targetCount: undefined, mouseSpeed: undefined },
     { enabled: false, keysStopTyping: false, curve: 'custom', deadzoneMm: 0.3, fullMm: 3.2, buttonMm: 1.2, targetCount: undefined,
-      mouseSpeed: undefined, square: true, snappy: true, antiDeadzone: 20, diagonalDeg: 30, points: pts, outputType: 0 });
+      mouseSpeed: undefined, square: true, snappy: true, antiDeadzone: 20, diagonalDeg: 30, points: pts, outputType: 0,
+      output: 'hid', activeOutput: 'hid', xinputFellBack: false });
   assert.throws(() => P.gamepadSetPacket({ curve: 'linear', deadzoneMm: 0.3, fullMm: 3.2, buttonMm: 1.2, antiDeadzone: 101 }));
   assert.throws(() => P.gamepadSetPacket({ curve: 'linear', deadzoneMm: 0.3, fullMm: 3.2, buttonMm: 1.2, diagonalDeg: 5 }));
   assert.ok(P.HOST_CAPS2 ? P.HOST_CAPS2.includes('gamepadPlus') : P.parseCaps([0, 4, 0, 0, 0, 0, 0, 0, 0, 1]).features.includes('gamepadPlus'));

@@ -3,7 +3,7 @@
 // App.kwSteps.render(main, W, act): W is the wizard state, act its actions (key-wizard.js).
 (() => {
   const App = (window.App = window.App || {});
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const esc = App.ui.esc;
   const TRAVEL = 3.5;
   const STEPS = ['Pick a key', 'Start from', 'Questions', 'Check and save'];
 

@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('../src/protocol');
-const K = require('../src/key-actions');
+const K = require('../src/features/key-actions/spec');
 const C = require('../web/key-actions-core');
 
 const rec = (spec, slot = 14) => K.toRecord(K.parseSpec(spec), slot);
@@ -280,7 +280,7 @@ test('caps gate: no "keyActions" or stock firmware -> no 0xEE at all', async () 
 });
 
 test('web routes: shape checked before the keyboard opens; set / get / list / delete / preview', async () => {
-  const { keyActionRoutes } = require('../src/web/key-action-routes');
+  const { keyActionRoutes } = require('../src/features/key-actions/routes');
   const httpError = (status, msg) => Object.assign(new Error(msg), { status });
   let opened = 0;
   const { kb } = fakeKeyboard();
@@ -301,7 +301,7 @@ test('web routes: shape checked before the keyboard opens; set / get / list / de
   assert.strictEqual((await R['GET /api/key-actions']({ key: 'W' })).map, null);
 });
 
-test('MCP: get_key_actions and set_key_actions with examples', () => {
+test('MCP: get_key_actions and set_key_actions with examples; the keyboard checks the rule count', async () => {
   const { server } = require('../src/mcp');
   const t = server._registeredTools;
   assert.ok(t.get_key_actions && t.set_key_actions);
@@ -310,8 +310,19 @@ test('MCP: get_key_actions and set_key_actions with examples', () => {
   assert.match(t.set_key_actions.description, /Hold 3 s/);
   assert.match(t.set_key_actions.description, /open X68MAX firmware/);
   assert.ok(t.set_key_actions.inputSchema.safeParse(WALK).success);
-  assert.ok(!t.set_key_actions.inputSchema.safeParse({ key: 'W', rules: new Array(7).fill({}) }).success);
+  // key action engine 6+ (caps kaPool) takes any number of rules per key (records / conditions from INFO), so the
+  // schema leaves the count to the driver; engines 1..5 still refuse a 7th rule, before anything is written
+  const seven = { key: 'W', rules: new Array(7).fill({ when: 'press', do: { gamepad: 'A' } }) };
+  assert.ok(t.set_key_actions.inputSchema.safeParse(seven).success);
+  assert.match(t.set_key_actions.description, /engine 6\+ \(caps "kaPool"\) takes any number/);
   assert.ok(t.get_key_actions.inputSchema.safeParse({}).success);
+  const { createMcpServer } = require('../src/mcp');
+  const f = fakeKeyboard({ engine: 3, entries: 8 });
+  const s = createMcpServer({ conn: { run: (fn) => fn(), get: async () => f.kb } });
+  const r = await s._registeredTools.set_key_actions.handler(seven);
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /at most 6 rules per key, not 7/);
+  assert.deepStrictEqual(f.sent.filter((p) => p[0] === 0xee && p[1] === 2), [], 'nothing written');
 });
 
 test('Questions view: a flash rule (no mode) is kept as it is, never given a mode, and reads in the summary', () => {

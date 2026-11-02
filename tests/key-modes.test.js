@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const P = require('../src/protocol');
-const K = require('../src/key-actions');
+const K = require('../src/features/key-actions/spec');
 const { fakeKeyboard } = require('./fixtures/ka-fake');
 const { MAX68HE_KEYS } = require('./fixtures/max68he-keys');
 const { fixturePackets, toHex } = require('../scripts/ka-fixture');
@@ -109,8 +109,12 @@ test('mouse keys: units, defaults, curves and power ranges, 2 rule slots', () =>
   o({ curve: 'points' }, /curve is linear, easeIn, easeOut, easeInOut, sine, expo, smooth/);
   o({ curve: 'linear', power: 2 }, /a power only goes with ease or expo curves, not linear/);
   o({ curve: 'sine', power: 2 }, /not sine/);
-  o({ power: 0.29 }, /power \(ease P\) is a number within 0.3..8/);
-  o({ power: 8.1 }, /power \(ease P\)/);
+  o({ power: 0.09 }, /power \(ease P\) is a number within 0.1..25.5/);
+  o({ power: 25.6 }, /power \(ease P\)/);
+  o({ curve: 'steps', steps: 1 }, /steps is a whole number of levels within 2..255/);
+  o({ curve: 'linear', steps: 3 }, /steps only go with the steps curve/);
+  o({ curve: 'steps', power: 2 }, /takes steps/);
+  o({ invert: 1 }, /invert is true or false/);
   o({ curve: 'expo', power: 0 }, /expo power \(K\) is within -20..20 and not 0/);
   o({ curve: 'expo', power: 20.1 }, /power \(expo K\) is a number within -20..20/);
   o({ speed: 1 }, /unknown field "speed"/);
@@ -366,7 +370,7 @@ test('engine 1 firmware: if / modes / mouse keys refused before anything is writ
 });
 
 test('flasher backup keeps conditions and mode names; restore writes names, conditions, records and compares', async () => {
-  const KM = require('../src/key-map-backup');
+  const KM = require('../src/features/key-actions/backup');
   const a = v2();
   await a.kb.setKeyActionsBatch(EXAMPLE);
   const t = await KM.readTable(a.kb);
@@ -436,17 +440,21 @@ test('profile export / import carries conditions and mode names; a bad table is 
 });
 
 test('REST: batch and modes check shapes before the keyboard; GET adds modes and engine; MCP tools', async () => {
-  const { keyActionRoutes } = require('../src/web/key-action-routes');
+  const { keyActionRoutes } = require('../src/features/key-actions/routes');
   const httpError = (status, msg) => Object.assign(new Error(msg), { status });
   let opened = 0;
   const f = v2();
   const R = keyActionRoutes({ keyboard: async () => { opened++; return f.kb; }, httpError });
   await assert.rejects(R['POST /api/key-actions/batch']({}), /the batch is \{ maps/);
   await assert.rejects(R['POST /api/key-actions/batch']({ maps: [{ key: 'W', rules: [MK({ max: 1 })] }] }), /maps\[0\]: rules\[0\]\.do: max/);
-  await assert.rejects(R['POST /api/modes']({ id: 4, name: 'x' }), /id is a mode number 1..3/);
+  // the route takes modes 1..32 (key action engine 6); the keyboard's own count is the driver's to check (below)
+  await assert.rejects(R['POST /api/modes']({ id: 33, name: 'x' }), /id is a mode number 1..32/);
+  await assert.rejects(R['POST /api/modes']({ id: 0, name: 'x' }), /id is a mode number 1..32/);
   await assert.rejects(R['POST /api/modes']({ id: 1 }), /name is a string/);
   assert.deepStrictEqual((await R['POST /api/key-actions/preview'](EXAMPLE.maps[0])).summary, ['While Fn + Left Ctrl are held, hold 3.00 s: enter mode Mouse']);
   assert.strictEqual(opened, 0);
+  await assert.rejects(R['POST /api/modes']({ id: 4, name: 'x' }), (e) => e.status === 400 && /id is a mode number 1..3/.test(e.message), 'engine 3 has modes 1..3');
+  assert.deepStrictEqual(f.names, ['', '', ''], 'nothing written');
   assert.deepStrictEqual((await R['POST /api/modes']({ id: 1, name: 'Mouse' })).modes[0], { id: 1, name: 'Mouse', active: false });
   const r = await R['POST /api/key-actions/batch']({ maps: EXAMPLE.maps });
   assert.strictEqual(r.maps.length, 8);

@@ -5,7 +5,7 @@ const path = require('path');
 const P = require('./protocol');
 const { keyToMods } = require('./keys');
 const { SWITCH_LIMITS } = require('./limits');
-const KM = require('./key-map-backup');
+const KM = require('./features/key-actions/backup');
 
 const FORMAT = 'max68he-profile';
 const H = P.HALL;

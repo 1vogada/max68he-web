@@ -5,6 +5,17 @@
   {
    "board": 2755,
    "model": "MAX68HE",
+   "file": "x68max-2755-3e54766.bin",
+   "commit": "3e54766a2f9193a9728491018b79e57ee6338633",
+   "committedAt": "2026-10-30T14:05:36+01:00",
+   "builtAt": "2026-11-02T11:21:14.627Z",
+   "size": 114372,
+   "sha256": "d31f42bd05c3b919b478cd55db88fdaec141c97423efa8ff505b70a16dc0dea6",
+   "notes": "Indicators: the arrows stay green the whole time the keyboard is an Xbox controller (not just 3 s)"
+  },
+  {
+   "board": 2755,
+   "model": "MAX68HE",
    "file": "x68max-2755-8d21c3d.bin",
    "commit": "8d21c3d542f3010115b3fb79c269c94e11f66523",
    "committedAt": "2026-10-28T17:21:24+01:00",

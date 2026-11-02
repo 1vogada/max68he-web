@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "area": "selftest",
+  "about": "TEMPORARY self-test tool (open firmware 0xFE 18, CAPS word 4 bit 1 'selfTest', firmware make SELFTEST=1 on branch combined only): simulated key depth and a read-back of what the keyboard sent, for the Firmware page's Self-test (src/features/selftest/). Firmware: common/selftest.h. Remove with the firmware tool.",
+  "commands": [
+    { "id": "selfTest", "frame": "host", "bytes": [254, 18, "$cmd"],
+      "note": "cmd 0 read, 1 set (data: n, ms u16, 0, then slot + depth u16 centi-mm per key, 0xFFFF = real), 2 clear, 3 reset totals, 4 keys now, 5 keys seen, 6 LED (data: slot). Reply [3..5] = 'S' 'T' 1 (older firmware answers with the options reply: no marker), [6] = 0 ok / 1 bad request" }
+  ]
+}

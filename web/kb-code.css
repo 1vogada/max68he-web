@@ -59,3 +59,22 @@ body .CodeMirror-lint-tooltip { background: var(--surface); color: var(--text); 
   .kc-docs { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); max-height: none; border-radius: 0; z-index: 40; box-shadow: -8px 0 30px var(--shadow); }
 }
 @media (max-width: 640px) { .kc-editor .CodeMirror { height: 55vh; min-height: 240px; font-size: 12px; } }
+
+/* IDE parts: errors-as-you-type chip, the keyboard's setup line, the Simulate panel (web/kb-sim.js) */
+#kc-lint.bad { border-color: var(--danger); color: var(--danger); }
+.kc-setup { margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.kc-setup .chip.ok { border-color: var(--ok); color: var(--ok); }
+.kc-setup .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.kc-warn { color: var(--warn); }
+.kc-sim { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--surface); }
+.kc-sim > summary { cursor: pointer; list-style-position: inside; }
+.kc-sim[open] > summary { margin-bottom: 8px; }
+.kc-sim-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
+.kc-sim-tools select { width: auto; }
+.ks-op button { padding: 3px 10px; }
+.ks-scenario { width: 100%; box-sizing: border-box; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--surface-2);
+  color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; }
+.ks-out { margin-top: 8px; }
+.ks-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 6px; font-size: 13px; }
+.ks-steps ul { margin: 2px 0 0; padding-left: 16px; }
+.ks-out .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }

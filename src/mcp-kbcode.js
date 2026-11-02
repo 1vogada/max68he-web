@@ -6,7 +6,9 @@ const kbcode = require('./kbcode');
 const ABOUT = 'kbcode: a JavaScript script that describes the keyboard through a global `kb` object; loops, ifs, functions '
   + 'and variables run when the script runs (sandboxed, 1 s, no require / process / timers), and the result is a plan of settings. '
   + 'Rules that must react on the keyboard itself (kb.key(k).when(trigger).if(cond).do(action)) become key action maps the '
-  + 'keyboard runs on its own (up to 6 rule slots per key, 16 keys, 15 different conditions). Examples: '
+  + 'keyboard runs on its own (up to 6 rule slots per key, 16 keys, 15 different conditions). Code that must run ON the keyboard '
+  + "while typing (loops, timers, live depth, LED colours) goes in kb.onKeyboard(({ on, every, depth, led }) => { ... }): an integer "
+  + "JavaScript subset compiled for the firmware's script VM (open firmware feature 'script', see KeyboardApi in the docs). Examples: "
   + "for (const k of kb.keys.typing) k.actuation(1.2).rapidTrigger({ press: 0.15, release: 0.15 }); "
   + "kb.lighting.effect('static').color('#ff4400'); kb.keys.wasd.forEach((k) => k.color('cyan')); "
   + "const m = kb.mode('Mouse'); kb.key('Up').when('press').if({ mode: m }).do(kb.mouse.move('up', { shareSpeed: true })); "

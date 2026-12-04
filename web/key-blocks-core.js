@@ -4,7 +4,10 @@
 // key (6 rules a key, mouse keys take 2, 3 with speed by pressure), the condition table (15 entries), the "for several keys"
 // copy helper and the plain sentences.
 //
-// Block: { id, key, when, at?, ms?, mode, held: [key names], notHeld: [key names], modes: [mode ids], notModes: [ids], do }
+// Block: { id, key, when, at?, ms?, of?, mode, held: [key names], notHeld: [key names], modes: [mode ids], notModes: [ids], depth, do }
+// depth: null | { key, mm, not? }: that key is (not) at least mm deep, live (the rule walker only).
+// when 'modeStart' / 'modeEnd' (of: the mode id): fires once when that mode turns on / off; key is only the key
+// that carries the rule (it keeps typing), picked by the compiler.
 // `do` is the driver's rule `do`, except a mode change names its mode by id: { mode: 1, action }.
 // Modes: [{ id: 1..3, name, active? }] (name '' = not created).
 // A flash (`do: { flash: true | '#rrggbb' | [r, g, b], times }`, caps 'modeFlash') fires once and has no "how long":
@@ -13,9 +16,12 @@
   const KA = typeof module !== 'undefined' ? require('./key-actions-core') : window.App.keyActions;
   const GL = typeof module !== 'undefined' ? require('./glide-core') : window.App.glide;
 
-  const MAX_RULES = 6, MAX_HELD = 3, MAX_CONDITIONS = 15, MAX_MODES = 3, NOT_HELD_ENGINE = 5;   // MAX_HELD: held + not held
+  const MAX_RULES = 6, MAX_HELD = 3, MAX_CONDITIONS = 15, MAX_MODES = 3, NOT_HELD_ENGINE = 5, MODES_ENGINE = 6, MAX_MODES_6 = 32;   // MAX_HELD: held + not held
   const TEXT_ENGINE = 7, TEXT_BYTES = 119;   // do: { text } (type a string): key action engine 7; a text key holds 119 bytes
   const TRIGGERS = ['press', 'release', 'tap', 'hold', 'down', 'up'];
+  const MODE_WHENS = ['modeStart', 'modeEnd'];
+  const isModeWhen = (when) => MODE_WHENS.includes(when);
+  const HOLD_MAX_MS = 65535;   // hold / tap: any time up to 65.535 s (the rule's value is u16 ms)
   const DIRS = ['up', 'down', 'left', 'right', 'wheelUp', 'wheelDown'];
   const CURVES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'sine', 'expo', 'smooth'];
   const CURVE_TEXT = { linear: 'linear', easeIn: 'ease in', easeOut: 'ease out', easeInOut: 'ease in and out', sine: 'sine', expo: 'exponential', smooth: 'smooth' };
@@ -78,7 +84,7 @@
     return KA.DEFAULT_MODE[when] ?? 'press';
   }
   function allowedModes(when, d) {
-    const kind = kindOf(d), noWhile = ['up', 'tap', 'release'].includes(when);
+    const kind = kindOf(d), noWhile = ['up', 'tap', 'release', ...MODE_WHENS].includes(when);
     if (kind === 'mouseKeys') return ['while', 'press', 'toggle'].filter((m) => !(m === 'while' && noWhile));
     if (kind === 'mode') return ['press', 'tap', ...(d.action === 'enter' && !noWhile ? ['while'] : [])];
     if (kind === 'leaveAllModes') return ['press', 'tap'];
@@ -93,11 +99,12 @@
 
   let nextId = 1;
   function newBlock(over = {}) {
-    const b = { id: nextId++, key: null, when: 'press', held: [], notHeld: [], modes: [], notModes: [], do: null, ...clone(over) };
+    const b = { id: nextId++, key: null, when: 'press', held: [], notHeld: [], modes: [], notModes: [], depth: null, do: null, ...clone(over) };
     if (b.when === 'hold' && b.ms === undefined) b.ms = 1000;
     if (b.when === 'tap' && b.ms === undefined) b.ms = 200;
     if (b.when === 'down' && b.at === undefined) b.at = 2;
     if (b.when === 'up' && b.at === undefined) b.at = 1;
+    if (isModeWhen(b.when) && b.of === undefined) b.of = 1;
     b.mode = b.do ? fitMode(b) : b.mode ?? 'press';
     return b;
   }
@@ -115,6 +122,7 @@
   // a block -> the driver's rule JSON (fields in the order the driver documents them)
   function ruleOf(b, modes) {
     const r = { when: b.when };
+    if (isModeWhen(b.when)) r.of = modeRef(modes, b.of);
     if (b.when === 'down' || b.when === 'up') r.at = b.at;
     if (b.when === 'hold' || b.when === 'tap') r.ms = b.ms;
     const kind = kindOf(b.do);
@@ -124,6 +132,7 @@
     if (b.notHeld?.length) cond.notHeld = [...b.notHeld];
     if (b.modes.length) cond.mode = one(b.modes.map((id) => modeRef(modes, id)));
     if (b.notModes.length) cond.notMode = one(b.notModes.map((id) => modeRef(modes, id)));
+    if (b.depth) cond[b.depth.not ? 'notDeeper' : 'deeper'] = { key: b.depth.key, mm: b.depth.mm };
     if (Object.keys(cond).length) r.if = cond;
     r.do = doOut(b.do, modes);
     return r;
@@ -196,8 +205,9 @@
           d.pressTo = r.do.pressTo ?? MK_PRESS.to;
           if (!hasPower(d.curve)) d.power = null; else if (d.power === undefined || d.power === null) d.power = GL.DEFAULT_POWER[d.curve];
         }
-        const b = newBlock({ key, when: r.when, ...(r.at !== undefined && { at: r.at }), ...(r.ms !== undefined && { ms: r.ms }),
-          held: list(c.held).map((k) => ALIAS[k] ?? k), notHeld: list(c.notHeld).map((k) => ALIAS[k] ?? k), modes: list(c.mode).map((x) => modeIdOf(modes, x)), notModes: list(c.notMode).map((x) => modeIdOf(modes, x)), do: d });
+        const b = newBlock({ key, when: r.when, ...(r.of !== undefined && { of: modeIdOf(modes, r.of) }), ...(r.at !== undefined && { at: r.at }), ...(r.ms !== undefined && { ms: r.ms }),
+          held: list(c.held).map((k) => ALIAS[k] ?? k), notHeld: list(c.notHeld).map((k) => ALIAS[k] ?? k), modes: list(c.mode).map((x) => modeIdOf(modes, x)), notModes: list(c.notMode).map((x) => modeIdOf(modes, x)),
+          depth: c.deeper ? { key: ALIAS[c.deeper.key] ?? c.deeper.key, mm: c.deeper.mm } : c.notDeeper ? { key: ALIAS[c.notDeeper.key] ?? c.notDeeper.key, mm: c.notDeeper.mm, not: true } : null, do: d });
         b.mode = r.mode ?? driverDefaultMode(r.when, d);
         blocks.push(b);
       }
@@ -215,14 +225,17 @@
     for (const b of blocks) if (b.key && b.do) use.set(b.key, (use.get(b.key) ?? 0) + ruleSlots(b));
     return use;
   }
-  const condKey = (b) => (b.held.length || b.notHeld.length || b.modes.length || b.notModes.length
-    ? JSON.stringify([[...b.held].sort(), [...b.notHeld].sort(), [...b.modes].sort(), [...b.notModes].sort()]) : null);
+  const condKey = (b) => (b.held.length || b.notHeld.length || b.modes.length || b.notModes.length || b.depth
+    ? JSON.stringify([[...b.held].sort(), [...b.notHeld].sort(), [...b.modes].sort(), [...b.notModes].sort(), b.depth ?? null]) : null);
   const conditionCount = (blocks) => new Set(blocks.filter((b) => b.key && b.do).map(condKey).filter(Boolean)).size;
 
   // what would stop a save: [{ id (block) | null, msg }]
   // engine: the keyboard's key action engine (undefined: not known, nothing checked against it)
   // flash: the keyboard has caps 'modeFlash' (undefined: not known, not checked)
-  function check(blocks, modes = [], { engine, flash } = {}) {
+  // walkerExtras: the keyboard runs mode start / end rules, depth tests and glide curves (the rule walker; false:
+  // they can't be saved; undefined: not checked)
+  function check(blocks, modes = [], { engine, flash, walkerExtras } = {}) {
+    const NEWER = 'needs a newer open firmware on the keyboard (one that keeps the maps in its program): flash the latest build.';
     const out = [], use = slotUse(blocks);
     const bad = (b, msg) => out.push({ id: b ? b.id : null, msg });
     for (const b of blocks) {
@@ -234,8 +247,21 @@
       if (b.held.some((k) => b.notHeld.includes(k))) bad(b, 'A key can\'t be held and not held at once.');
       if (b.notHeld.length && engine !== undefined && engine < NOT_HELD_ENGINE) bad(b, '"Not held" needs a newer open firmware on the keyboard (key action engine 5): flash the latest build.');
       if (b.modes.some((id) => b.notModes.includes(id))) bad(b, 'A mode can\'t be both on and off.');
-      for (const id of [...b.modes, ...b.notModes, ...(kindOf(b.do) === 'mode' ? [b.do.mode] : [])]) if (!(id >= 1 && id <= MAX_MODES)) bad(b, `Mode ${id} doesn't exist.`);
-      if ((b.when === 'hold' || b.when === 'tap') && !(b.ms >= 10 && b.ms <= 10000)) bad(b, 'The time must be 0.01 to 10 s.');
+      for (const id of [...b.modes, ...b.notModes, ...(kindOf(b.do) === 'mode' ? [b.do.mode] : [])]) {
+        if (!(id >= 1 && id <= MAX_MODES_6)) bad(b, `Mode ${id} doesn't exist.`);
+        else if (id > MAX_MODES && engine !== undefined && engine < MODES_ENGINE) bad(b, `Mode ${id} needs a newer open firmware on the keyboard (key action engine 6, modes 4 to 32): flash the latest build.`);
+      }
+      if ((b.when === 'hold' || b.when === 'tap') && !(b.ms >= 10 && b.ms <= HOLD_MAX_MS)) bad(b, `The time must be 0.01 to ${HOLD_MAX_MS / 1000} s.`);
+      if (isModeWhen(b.when)) {
+        if (!(b.of >= 1 && b.of <= MAX_MODES_6)) bad(b, `Mode ${b.of} doesn't exist.`);
+        if (['mouseKeys', 'axisDepth'].includes(kindOf(b.do))) bad(b, 'A mode starting or ending fires once: mouse keys and an axis from the depth need a key held.');
+        if (walkerExtras === false) bad(b, `Reacting to a mode starting or ending ${NEWER}`);
+      }
+      if (b.depth) {
+        if (!(b.depth.mm >= 0.1 && b.depth.mm <= 4)) bad(b, 'A depth test is 0.1 to 4.0 mm.');
+        if (walkerExtras === false) bad(b, `Testing how deep a key is ${NEWER}`);
+      }
+      if (kindOf(b.do) === 'glide' && b.do.curve && b.do.curve !== 'sine' && walkerExtras === false) bad(b, `A glide curve other than sine ${NEWER}`);
       if ((b.when === 'down' || b.when === 'up') && !(b.at >= 0.1 && b.at <= 4)) bad(b, 'The depth must be 0.10 to 4.00 mm.');
       if (b.do && !allowedModes(b.when, b.do).includes(b.mode)) bad(b, 'That "how long" doesn\'t go with this trigger and action.');
       if (kindOf(b.do) === 'flash') {
@@ -289,10 +315,13 @@
     if (b.modes.length) parts.push(`${parts.length ? 'in' : 'In'} mode ${andList(b.modes.map((id) => modeName(modes, id)))}`);
     if (b.notModes.length) parts.push(`${parts.length ? 'outside' : 'Outside'} mode ${andList(b.notModes.map((id) => modeName(modes, id)))}`);
     if (b.notHeld.length) parts.push(`${parts.length ? 'while' : 'While'} ${b.notHeld.map(keyName).join(' + ')} ${b.notHeld.length > 1 ? 'are' : 'is'} not held`);
+    if (b.depth) parts.push(`${parts.length ? 'while' : 'While'} ${keyName(b.depth.key)} is ${b.depth.not ? 'not ' : ''}past ${KA.mm(b.depth.mm)}`);
     return parts.join(', ');
   }
-  function trigText(b) {
+  function trigText(b, modes = []) {
     switch (b.when) {
+      case 'modeStart': return `when mode ${modeName(modes, b.of)} starts`;
+      case 'modeEnd': return `when mode ${modeName(modes, b.of)} ends`;
       case 'press': return 'press';
       case 'release': return 'let go';
       case 'tap': return `quick tap (let go within ${KA.time(b.ms)})`;
@@ -330,7 +359,8 @@
   }
   function sentence(b, modes = []) {
     const c = condText(b, modes);
-    return `${c ? `${c}, ` : ''}${c ? trigText(b) : trigText(b).replace(/^./, (x) => x.toUpperCase())}${b.key ? ` ${b.key}` : ''}: ${doText(b, modes)}`;
+    const t = trigText(b, modes), key = b.key && !isModeWhen(b.when) ? ` ${b.key}` : '';
+    return `${c ? `${c}, ` : ''}${c ? t : t.replace(/^./, (x) => x.toUpperCase())}${key}: ${doText(b, modes)}`;
   }
 
   // the whole set in plain words: one group per mode (header + its blocks), then the rest
@@ -371,7 +401,7 @@
   }
 
   const api = {
-    MAX_RULES, MAX_HELD, MAX_CONDITIONS, MAX_MODES, FLASH, flashRgb, hexOf, TRIGGERS, DIRS, CURVES, CURVE_TEXT, MK_DEFAULTS, MK_SHARE, SPEED_BY, MK_PRESS, MODE_ACTIONS, MOD_TEXT,
+    MAX_RULES, MAX_HELD, MAX_CONDITIONS, MAX_MODES, HOLD_MAX_MS, MODE_WHENS, isModeWhen, FLASH, flashRgb, hexOf, TRIGGERS, DIRS, CURVES, CURVE_TEXT, MK_DEFAULTS, MK_SHARE, SPEED_BY, MK_PRESS, MODE_ACTIONS, MOD_TEXT,
     kindOf, mouseKeysDo, byPressure, driverDefaultMode, allowedModes, fitMode, isWheel, hasPower,
     newBlock, toBatch, fromMaps, ruleOf, modeIdOf,
     ruleSlots, slotUse, conditionCount, check,

@@ -6,7 +6,7 @@
 //   rules: [{ when, at?, ms?, mode?, if?, do }] }   (up to 6 rules; see key-actions-core.js; `if`, mode
 //   outputs and mouse keys (engine 2; a mouse keys rule takes 2 rule slots, 3 with speedBy pressure / both) in modes.js;
 //   the flash output { flash, times } (caps 'modeFlash') too: it has no mode, its mode byte is the count)
-// Wire units: depths in centi-mm (press 1..400, gap 1..50, at 10..400), hold / tap 10..10000 ms,
+// Wire units: depths in centi-mm (press 1..400, gap 1..50, at 10..400), hold / tap 10..65535 ms,
 // axis-depth from / to in 0.1 mm (0 <= from < to <= 4 mm), glide dx dy / 4 (+-508 px) over 10..2550 ms.
 const P = require('../../protocol');
 const { keyToMods, modsToName } = require('../../keys');
@@ -19,7 +19,10 @@ const lower = (list) => Object.fromEntries(list.map((n, i) => [n.toLowerCase(), 
 const AXIS_IDX = lower(C.AXES), BUTTON_IDX = lower(C.BUTTONS);
 const MOUSE_NAMES = { l: 1, left: 1, r: 2, right: 2, m: 4, middle: 4 };
 const DO_FIELDS = { key: ['key'], gamepad: ['gamepad'], axis: ['axis', 'percent'], axisDepth: ['axis', 'from', 'to'],
-  mouse: ['mouse'], move: ['move'], glide: ['glide', 'ms'], wheel: ['wheel'] };
+  mouse: ['mouse'], move: ['move'], glide: ['glide', 'ms', 'curve'], wheel: ['wheel'] };
+// a glide's curve (the rule walker, STATUS walkerExtras; the native engine glides sine): glide-core ids, not points / steps
+const GLIDE_CURVES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'sine', 'expo', 'smooth', 'sqrt'];
+const GLIDE_ID = { linear: 0, easeIn: 1, easeOut: 2, easeInOut: 3, sine: 4, expo: 5, smooth: 6, sqrt: 8 };
 const DO_HELP = 'do is { key }, { gamepad }, { axis, percent }, { axis, from, to }, { mouse }, { move: [dx, dy] }, { glide: [dx, dy], ms }, { wheel }, '
   + '{ mode, action }, { leaveAllModes: true }, { flash: true | [r, g, b] | "#rrggbb", times? } or { mouseKeys, start?, max?, rampMs?, curve?, power?, shareSpeed?, keepMs?, speedBy?, pressFrom?, pressTo? }';
 const kindOf = (d) => C.outputKind(d) ?? M.newKind(d);
@@ -86,7 +89,8 @@ function output(d, where, ctx) {
       const [dx, dy] = d.glide.map((v, k) => Math.round(int(v, -512, 508, k ? 'dy' : 'dx', w) / 4));
       if (!dx && !dy) throw fail(w, 'a glide of less than 2 px goes nowhere');
       const t = Math.round(num(d.ms, 10, 2550, 'ms', w, ' (glide time)') / 10);
-      return { output: 7, a: dx, b: dy, c: t };
+      if (d.curve !== undefined && !GLIDE_CURVES.includes(d.curve)) throw fail(w, `curve is ${GLIDE_CURVES.join(', ')}`);
+      return { output: 7, a: dx, b: dy, c: t, ...(d.curve !== undefined && d.curve !== 'sine' && { curve: GLIDE_ID[d.curve] }) };
     }
     default: {
       const n = int(d.wheel, -128, 127, 'wheel', w);
@@ -99,17 +103,26 @@ function output(d, where, ctx) {
 function rule(r, i, ctx, self) {
   const where = `rules[${i}]`;
   if (!isObj(r)) throw fail(where, 'a rule is { when, at?, ms?, mode?, if?, do }');
-  only(r, ['when', 'at', 'ms', 'mode', 'if', 'do'], where);
-  const t = C.TRIGGERS.indexOf(r.when);
-  if (t < 0) throw fail(where, `when is ${C.TRIGGERS.join(', ')}`);
+  only(r, ['when', 'at', 'ms', 'of', 'mode', 'if', 'do'], where);
+  const mw = C.MODE_WHEN[r.when];
+  const t = mw !== undefined ? C.MODE_TRIGGER - 1 : C.TRIGGERS.indexOf(r.when);
+  if (t < 0) throw fail(where, `when is ${[...C.TRIGGERS, ...Object.keys(C.MODE_WHEN)].join(', ')}`);
+  if (r.of !== undefined && mw === undefined) throw fail(where, 'of (the mode) goes with when modeStart / modeEnd');
   let tval = 0;
   if (r.when === 'down' || r.when === 'up') {
     if (r.ms !== undefined) throw fail(where, `${r.when} takes at (mm), not ms`);
     tval = cmm(r.at, 10, 400, 'at', where);
   } else if (r.when === 'hold' || r.when === 'tap') {
     if (r.at !== undefined) throw fail(where, `${r.when} takes ms, not at`);
-    tval = int(r.ms, 10, 10000, 'ms', where);
+    tval = int(r.ms, 10, 65535, 'ms', where);
   } else if (r.at !== undefined || r.ms !== undefined) throw fail(where, `${r.when} takes no at or ms`);
+  if (mw !== undefined) {   // the mode by name or 1..32; unresolved names (no keyboard) stand in as 1
+    if (r.of === undefined) throw fail(where, `${r.when} takes of: the mode (its name or 1..32)`);
+    const id = ctx?.modeOf ? ctx.modeOf(r.of, `${where}.of`) : r.of;
+    const n = Number.isInteger(id) ? id : 1;
+    if (!(n >= 1 && n <= 32)) throw fail(where, 'of is a mode 1..32');
+    tval = n | mw;
+  }
   const { arg, depth, times, ...out } = output(r.do, where, ctx);
   const kind = kindOf(r.do), fresh = !C.outputKind(r.do);
   const need = r.if === undefined ? null : M.parseIf(r.if, where, ctx, self);
@@ -119,7 +132,8 @@ function rule(r, i, ctx, self) {
   }
   const mode = r.mode ?? (fresh ? M.newDefaultMode(r.when, kind, r.do) : C.defaultMode(r));
   if (!C.MODES.includes(mode)) throw fail(where, `mode is ${C.MODES.join(', ')}`);
-  if (mode === 'while' && ['up', 'tap', 'release'].includes(r.when)) throw fail(where, `mode "while" works with down, hold and press, not ${r.when}`);
+  if (mode === 'while' && ['up', 'tap', 'release', 'modeStart', 'modeEnd'].includes(r.when)) throw fail(where, `mode "while" works with down, hold and press, not ${r.when}`);
+  if (mw !== undefined && (kind === 'mouseKeys' || kind === 'axisDepth')) throw fail(where, `${r.when} fires once: no mouse keys or axis from depth`);
   if (kind === 'axisDepth' && !['press', 'while', 'toggle'].includes(mode)) throw fail(where, 'an axis that follows the depth (from / to) takes mode press, while or toggle');
   if (C.ONCE.includes(kind) && !['tap', 'press'].includes(mode)) throw fail(where, `${kind} happens once: mode tap or press`);
   const allowed = fresh && M.newModes(kind, r.do);
@@ -207,7 +221,8 @@ function doOf(x) {
     case 4: return { axis: C.AXES[x.a - 1] ?? `target ${x.a}`, from: x.b / 10, to: x.c / 10 };
     case 5: return { mouse: ['L', 'R', 'M'].filter((_, k) => x.a & (1 << k)).join('+') };
     case 6: return { move: [int8(x.a), int8(x.b)] };
-    case 7: return { glide: [int8(x.a) * 4, int8(x.b) * 4], ms: x.c * 10 };
+    case 7: return { glide: [int8(x.a) * 4, int8(x.b) * 4], ms: x.c * 10,
+      ...(x.curve !== undefined && x.curve !== 4 && { curve: Object.keys(GLIDE_ID).find((n) => GLIDE_ID[n] === x.curve) ?? x.curve }) };
     case 8: return { wheel: int8(x.a) };
     default: return { raw: [x.output, x.a, x.b, x.c] };
   }
@@ -222,14 +237,16 @@ function fromRecord(bytes, name, ctx = {}) {
   const tails = new Set();   // ARG / DEPTH rules read with their mouse keys rule
   r.rules.forEach((x, i) => {
     if (tails.has(i)) return;
-    const when = C.TRIGGERS[x.trigger - 1] ?? (x.trigger === P.KA.ARG ? 'arg' : `trigger ${x.trigger}`);
+    const when = x.trigger === C.MODE_TRIGGER ? (x.tval & 0x40 ? 'modeEnd' : 'modeStart')
+      : C.TRIGGERS[x.trigger - 1] ?? (x.trigger === P.KA.ARG ? 'arg' : `trigger ${x.trigger}`);
+    const of = x.trigger === C.MODE_TRIGGER ? (ctx.modeName?.(x.tval & 0x3f) || (x.tval & 0x3f)) : undefined;
     const { arg, depth } = M.mkTail(r.rules, i);
     if (arg) tails.add(i + 1);
     if (depth) tails.add(i + 2);
     const need = x.need ?? (x.cond ? M.needOf(ctx.conds?.[x.cond - 1]) : null);
     const cond = need ? M.ifJson(need, ctx) : x.cond ? { entry: x.cond } : null;
     const flash = M.isFlashRule(x);   // its mode byte is the flash count (do.times), never a mode
-    rules.push({ when, ...((when === 'down' || when === 'up') && { at: x.tval / 100 }), ...((when === 'hold' || when === 'tap') && { ms: x.tval }),
+    rules.push({ when, ...(of !== undefined && { of }), ...((when === 'down' || when === 'up') && { at: x.tval / 100 }), ...((when === 'hold' || when === 'tap') && { ms: x.tval }),
       ...(!flash && { mode: C.MODES[x.mode - 1] ?? `mode ${x.mode}` }), ...(cond && { if: cond }), do: M.newDo(x, arg, ctx, depth) ?? doOf(x) });
   });
   const spec = { ...(name && { key: name }), slot: r.slot, press: (r.press || 30) / 100, gap: (r.gap || 10) / 100, alsoType: Boolean(r.flags & 1), rules };
@@ -245,4 +262,6 @@ function preview(spec) {
   return { ...(spec.key !== undefined && { key: spec.key }), ...(spec.slot !== undefined && { slot: spec.slot }), ...out };
 }
 
-module.exports = { parseSpec, toRecord, toRecords, splitParts, mergeParts, fromRecord, preview, usesModes, usesFlash: M.usesFlash, fail };
+// what only the rule walker runs (STATUS walkerExtras): a mode start / end trigger, a depth test, a glide curve
+const walkerOnly = (x) => x.trigger === C.MODE_TRIGGER || Boolean(x.need?.depth) || (x.output === 7 && x.curve !== undefined && x.curve !== 4);
+module.exports = { walkerOnly, GLIDE_CURVES, parseSpec, toRecord, toRecords, splitParts, mergeParts, fromRecord, preview, usesModes, usesFlash: M.usesFlash, fail };

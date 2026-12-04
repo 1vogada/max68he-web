@@ -243,10 +243,21 @@ interface KB {
     okColor?: string | [number, number, number]; errorColor?: string | [number, number, number];
   }): KB;
 
+  /** The bounce guard (open firmware 'bounceGuard'; the schema block "bounceGuard", saved on the keyboard): for
+   *  windowMs (0..100, 0 = off) after a key springs back up near the top it only types once pressed deeper than
+   *  depthCmm (20..250, 0.01 mm), so a bounce at the top doesn't type twice; releases are never delayed. keys:
+   *  the guarded keys, one bit per stock slot (16 bytes). */
+  bounceGuard(o: { windowMs?: number; depthCmm?: number; keys?: number[] }): KB;
+
+  /** The bounce guard's group 2 (open firmware 'bounceGuard2'), the same fields: its own window, depth and keys,
+   *  e.g. a deeper guard for the big keys. A key in group 2 (window on) uses group 2, else group 1. */
+  bounceGuard2(o: { windowMs?: number; depthCmm?: number; keys?: number[] }): KB;
+
   /** The USB gamepad mode (open firmware 'xinput'): output 'hid' = DirectInput gamepad, works on every device
    *  (the default); 'xinput' = an Xbox 360 controller, every Windows PC game sees it with Windows' own driver
    *  (not Linux / Android / consoles: use hid there); 'off' = no gamepad on USB. Stored on the keyboard;
-   *  changing it reconnects the keyboard (~2 s). Fn+Ctrl+X on the keyboard switches hid / xinput too.
+   *  changing it reconnects the keyboard (~2 s). Fn+Ctrl+X on the keyboard cycles the gamepad off -> on (hid)
+   *  -> on (xinput) -> off (arrows blue / green, red flash off; older firmware: switches hid / xinput).
    *  kb.gamepad.settings() leaves the mode alone. */
   gamepadMode(o: { output?: 'hid' | 'xinput' | 'off' }): KB;
 

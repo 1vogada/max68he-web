@@ -135,7 +135,7 @@ test('validation: clear errors with line and column, all of them at once', async
     ["kb.key('W').remap('Bogus')", /^1: unknown key value "Bogus"/],
     ["kb.key('W').remap('A', 'fn9')", /^1: layer is base, fn, fn2/],
     ["kb.key('W').when('press').do(kb.mouse.button('X'))", /^1: W: do: mouse is L, R or M/],
-    ["kb.key('W').when('hold', 20000).do(kb.send('A'))", /^1: W: ms is a whole number within 10\.\.10000/],
+    ["kb.key('W').when('hold', 70000).do(kb.send('A'))", /^1: W: ms is a whole number within 10\.\.65535/],
     ["kb.key('W').when('press').if({ mode: 'Nope' }).do(kb.send('A'))", /^1: W: if: no mode named "Nope" \(declare it: kb\.mode\("Nope"\)\)/],
     ["kb.mode('Mouse'); kb.key('W').when('press').mode('Mouse').do(kb.send('A'))", /^1: \.mode\(\) is how the output acts.*\.if\(\{ mode: "Mouse" \}\)/],
     ["kb.mode('Mouse'); kb.key('W').when('press').do('Mouse')", /^1: W: do: not a keyboard key: Mouse .*\(for the mode use kb\.mode\("Mouse"\)\.enter\(\), \.leave\(\) or \.toggle\(\)\)/],

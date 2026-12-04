@@ -10,8 +10,10 @@
 //   MKP   := flags (bit0 share, bits1-2 speed by), keep (10 ms), ramp u16 ms, curve, param i16 (P x 100)
 //            [+ from, to in 0.1 mm when speed by != time]: shared by the mouse keys rules that use it
 //   rule  := b0 (bits0-2 trigger, bits3-5 mode, bit6 condition, bit7 value), [value varint ms / cmm],
-//            [c (bits0-1 keys, bits2-4 mode tests), keys (slot | 0x80 = not held), tests (mode - 1 |
-//            0x20 = must be off)], out (bits0-3 kind, bits4-7 argument), payload
+//            [c (bits0-1 keys, bits2-4 mode tests, bit5 depth test), keys (slot | 0x80 = not held), tests (mode - 1 |
+//            0x20 = must be off), [slot | 0x80 = not, depth 0.1 mm]], out (bits0-3 kind, bits4-7 argument), payload
+//   Trigger 7 = a mode starts / ends (value mode | 0x40 = ends), the depth test and a glide's curve (argument
+//   curve + 1; 0 = sine): STATUS [40] bit4 (walkerExtras)
 // Engine 7 numbers throughout (the wire records of features/key-actions/spec.js), so the walker runs them as the
 // native engine does.
 const P = require('../protocol');
@@ -34,8 +36,11 @@ function ruleBytes(x, arg, depth, mkp) {
   if (keys.length > 3) throw new Error('a condition names at most 3 keys');
   if (tests.length > 7) throw new Error('a condition tests at most 7 modes');
   const flash = x.output === O.FLASH;
+  const dp = need?.depth;
+  if (dp && !Number.isInteger(dp.slot)) throw new Error('a depth test names a key');
   const b0 = x.trigger | ((flash ? 0 : x.mode) << 3) | (need ? 0x40 : 0) | (x.tval ? 0x80 : 0);
-  const out = [b0, ...(x.tval ? varint(x.tval) : []), ...(need ? [keys.length | (tests.length << 2), ...keys, ...tests] : [])];
+  const out = [b0, ...(x.tval ? varint(x.tval) : []),
+    ...(need ? [keys.length | (tests.length << 2) | (dp ? 0x20 : 0), ...keys, ...tests, ...(dp ? [dp.slot | (dp.not ? 0x80 : 0), dp.mm10] : [])] : [])];
   switch (x.output) {
   case O.KEY: return [...out, x.a ? 0x11 : 0x01, x.b, ...(x.a ? [x.a] : [])];
   case O.GP_BUTTON: return [...out, O.GP_BUTTON, x.a];
@@ -43,7 +48,7 @@ function ruleBytes(x, arg, depth, mkp) {
   case O.AXIS_DEPTH: return [...out, O.AXIS_DEPTH, x.a, x.b, x.c];   // axis, from, to (0.1 mm): needs STATUS [40] bit2
   case O.MOUSE_BUTTON: return [...out, O.MOUSE_BUTTON | (x.a << 4)];
   case O.MOUSE_MOVE: return [...out, O.MOUSE_MOVE, x.a & 0xff, x.b & 0xff];
-  case O.GLIDE: return [...out, O.GLIDE, x.a & 0xff, x.b & 0xff, x.c];   // dx / 4, dy / 4, time / 10 ms: needs STATUS [40] bit2
+  case O.GLIDE: return [...out, O.GLIDE | (x.curve !== undefined ? (x.curve + 1) << 4 : 0), x.a & 0xff, x.b & 0xff, x.c];   // dx / 4, dy / 4, time / 10 ms: needs STATUS [40] bit2 (a curve: bit4)
   case O.WHEEL: return [...out, O.WHEEL, x.a & 0xff];
   case O.MOUSE_KEYS: {
     const m = [arg.c, arg.mode, arg.tval & 0xff, arg.tval >> 8, arg.output, arg.a, arg.b, ...(((arg.c >> 1) & 3) ? [depth.output, depth.a] : [])];
@@ -179,21 +184,24 @@ function check(t, board = { cols: 15, stockRows: 6, rows: 8 }) {
       const b0 = t[q];
       let x = q + 1;
       if (b0 & 0x80) { let n = 0; do { if (x >= e || ++n > 3) return no(); } while (t[x++] & 0x80); }
-      if (b0 & 0x40) { if (x >= e) return no(); x += 1 + (t[x] & 3) + ((t[x] >> 2) & 7); }
+      if (b0 & 0x40) { if (x >= e || (t[x] & 0xc0)) return no(); x += 1 + (t[x] & 3) + ((t[x] >> 2) & 7) + ((t[x] & 0x20) ? 2 : 0); }
       if (x >= e || payLen(t[x] & 15, t[x] >> 4) === 0xff || x + 1 + payLen(t[x] & 15, t[x] >> 4) > e) return no();
       // decode (as rdec)
-      let v = 0, sh = 0, c = q + 1, nk = 0, nm = 0, kk = c, mt = c;
+      let v = 0, sh = 0, c = q + 1, nk = 0, nm = 0, kk = c, mt = c, dp = -1;
       if (b0 & 0x80) { let y; do { y = t[c++]; v |= (y & 0x7f) << sh; sh += 7; } while (y & 0x80); v &= 0xffff; }
-      if (b0 & 0x40) { const cc = t[c++]; nk = cc & 3; nm = (cc >> 2) & 7; kk = c; c += nk; mt = c; c += nm; }
+      if (b0 & 0x40) { const cc = t[c++]; nk = cc & 3; nm = (cc >> 2) & 7; kk = c; c += nk; mt = c; c += nm; if (cc & 0x20) { dp = c; c += 2; } }
       const out = t[c] & 15, a = t[c] >> 4, p = c + 1;
       q = p + payLen(out, a);
       const tr = b0 & 7, md = (b0 >> 3) & 7;
-      if (tr < 1 || tr > 6) return no();
-      if (tr === 1 || tr === 2) { if (v < 10 || v > 400) return no(); } else if (tr === 3 || tr === 4) { if (v < 1) return no(); } else if (v) return no();
+      if (tr < 1) return no();
+      if (tr === 1 || tr === 2) { if (v < 10 || v > 400) return no(); } else if (tr === 3 || tr === 4) { if (v < 1) return no(); }
+      else if (tr === 7) { if (v > 0x7f || (v & 0x3f) < 1 || (v & 0x3f) > 32) return no(); }   // a mode starts / ends (STATUS [40] bit4)
+      else if (v) return no();
       if (out === O.FLASH ? md !== 0 : md < 1 || md > 5) return no();
-      if (md === 5 && (tr === 2 || tr === 4 || tr === 6)) return no();
+      if (md === 5 && (tr === 2 || tr === 4 || tr === 6 || tr === 7)) return no();
       if (once(out) && out !== O.FLASH && md !== 1 && md !== 3) return no();
-      if ((b0 & 0x40) && !nk && !nm) return no();
+      if ((b0 & 0x40) && !nk && !nm && dp < 0) return no();
+      if (dp >= 0 && ((t[dp] & 0x7f) >= slots || !rowsOk(t[dp] & 0x7f) || t[dp + 1] < 1 || t[dp + 1] > 40)) return no();
       for (let k = 0; k < nk; k++) {
         const s = t[kk + k] & 0x7f;
         if (s >= slots || s === slot) return no();
@@ -205,7 +213,7 @@ function check(t, board = { cols: 15, stockRows: 6, rows: 8 }) {
       case O.GP_BUTTON: if (a || t[p] < 11 || t[p] > 24) return no(); break;
       case O.GP_AXIS: if (a || t[p] < 1 || t[p] > 10 || t[p + 1] < 1 || t[p + 1] > 100) return no(); break;
       case O.AXIS_DEPTH: if (a || ![1, 4, 5].includes(md) || t[p] < 1 || t[p] > 10 || t[p + 1] >= t[p + 2] || t[p + 2] > 40) return no(); break;
-      case O.GLIDE: if (a || !t[p + 2]) return no(); break;
+      case O.GLIDE: if (a > 9 || a === 8 || !t[p + 2]) return no(); break;
       case O.MOUSE_BUTTON: if (a < 1 || a > 7) return no(); break;
       case O.MOUSE_MOVE: if (a || (!t[p] && !t[p + 1])) return no(); break;
       case O.WHEEL: if (a || !t[p]) return no(); break;
@@ -240,8 +248,10 @@ function decode(t) {
       if (b0 & 0x40) {
         const c = t[q++], ks = t.slice(q, q + (c & 3)), ts = t.slice(q + (c & 3), q + (c & 3) + ((c >> 2) & 7));
         q += (c & 3) + ((c >> 2) & 7);
+        const dp = c & 0x20 ? { slot: t[q] & 0x7f, mm10: t[q + 1], ...(t[q] & 0x80 && { not: true }) } : null;
+        if (dp) q += 2;
         need = { keys: ks.filter((k) => !(k & 0x80)), ...(ks.some((k) => k & 0x80) && { notKeys: ks.filter((k) => k & 0x80).map((k) => k & 0x7f) }),
-          on: ts.filter((m) => !(m & 0x20)).map((m) => (m & 31) + 1), off: ts.filter((m) => m & 0x20).map((m) => (m & 31) + 1) };
+          on: ts.filter((m) => !(m & 0x20)).map((m) => (m & 31) + 1), off: ts.filter((m) => m & 0x20).map((m) => (m & 31) + 1), ...(dp && { depth: dp }) };
       }
       const out = t[q] & 15, a = t[q] >> 4, p = q + 1;
       q = p + payLen(out, a);
@@ -250,7 +260,8 @@ function decode(t) {
       case O.KEY: rules.push({ ...base, output: O.KEY, a: a & 1 ? t[p + 1] : 0, b: t[p], c: 0 }); break;
       case O.GP_BUTTON: rules.push({ ...base, output: out, a: t[p], b: 0, c: 0 }); break;
       case O.GP_AXIS: rules.push({ ...base, output: out, a: t[p], b: t[p + 1], c: 0 }); break;
-      case O.AXIS_DEPTH: case O.GLIDE: rules.push({ ...base, output: out, a: t[p], b: t[p + 1], c: t[p + 2] }); break;
+      case O.AXIS_DEPTH: rules.push({ ...base, output: out, a: t[p], b: t[p + 1], c: t[p + 2] }); break;
+      case O.GLIDE: rules.push({ ...base, output: out, a: t[p], b: t[p + 1], c: t[p + 2], ...(a && { curve: a - 1 }) }); break;
       case O.MOUSE_BUTTON: rules.push({ ...base, output: out, a, b: 0, c: 0 }); break;
       case O.MOUSE_MOVE: rules.push({ ...base, output: out, a: t[p], b: t[p + 1], c: 0 }); break;
       case O.WHEEL: rules.push({ ...base, output: out, a: t[p], b: 0, c: 0 }); break;

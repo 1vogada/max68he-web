@@ -72,9 +72,12 @@ module.exports = defineFeature({
 
     server.registerTool('set_board_gamepad', {
       description: 'Configure the gamepad the keyboard itself presents to games (no PC software needed). '
+        + 'Partial: only the fields given change; everything else (curve, response, bindings) stays as it is on the keyboard. '
+        + 'Controller mode on / off: { enabled: true } / { enabled: false } (the keys keep their bindings); with output to pick '
+        + 'the kind: { enabled: true, output: "hid" } game controller, { enabled: true, output: "xinput" } Xbox controller. '
         + 'bindings replaces all bindings when given. Targets: ' + P.GAMEPAD_TARGETS.join(' ') + '. ' + OPEN_FW,
       inputSchema: {
-        enabled: z.boolean().optional(),
+        enabled: z.boolean().optional().describe('controller mode: true = the bound keys drive the gamepad, false = off (bindings kept)'),
         keysStopTyping: z.boolean().optional().describe('bound keys stop typing while the gamepad runs'),
         curve: z.enum(['linear', 'smooth', 'aggressive', 'instant', 'custom']).optional(),
         deadzoneMm: mm(z, 4).optional(), fullMm: mm(z, 4).optional(), buttonMm: mm(z, 4).optional(),
@@ -88,11 +91,12 @@ module.exports = defineFeature({
         output: z.enum(['hid', 'xinput', 'off']).optional().describe('USB gamepad mode (caps xinput): hid = DirectInput gamepad, works on every '
           + 'device (default); xinput = Xbox 360 controller, every Windows PC game sees it with Windows\' own driver (not Linux / Android / '
           + 'consoles); off = no gamepad on USB. Changing it reconnects the keyboard (~2 s, the reply says reconnects: true); '
-          + 'Fn+Ctrl+X on the keyboard switches hid / xinput too. The reply\'s activeOutput is the mode in use, xinputFellBack true '
+          + 'Fn+Ctrl+X on the keyboard cycles the gamepad off -> on (hid) -> on (xinput) -> off, which also sets enabled (older firmware: switches hid / xinput). The reply\'s activeOutput is the mode in use, xinputFellBack true '
           + 'when the PC never took the XInput controller up (hid until the next replug)'),
         bindings: z.array(z.object({ key: keyArg, target: z.string() })).optional(),
       },
-    }, tool(async (k, { bindings, ...settings }) => {
+    }, tool(async (k, { bindings, ...given }) => {
+      const settings = Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined));   // partial: only what was given
       const b = bindings && await Promise.all(bindings.map(async ({ key, target }) => ({ slot: (await k.resolveSlots([key]))[0], target })));
       return k.setBoardGamepad({ ...settings, ...(b && { bindings: b }) });
     }));

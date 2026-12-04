@@ -83,6 +83,14 @@ const methods = {
         cur.map((k) => (changes(k, id) ? columns.toWire(id, settings[id], u) : Math.round(k[id] / u)))])];
     await this.t.flash(cols.flatMap(([sub, vals], i) => columns.setAll(sub, vals, i === cols.length - 1)));
   },
+
+  // A different actuation per key ({ slot: mm }), one bulk flash write; every other slot and setting as read.
+  async setActuations(bySlot) {
+    const cur = await this._switchesForWrite();
+    const u = this.info.unitMm;
+    const vals = cur.map((k) => (bySlot[k.slot] !== undefined ? columns.toWire('actuation', bySlot[k.slot], u) : Math.round(k.actuation / u)));
+    await this.t.flash(columns.setAll(columns.col('actuation').column, vals, true));
+  },
 };
 
 // rows for keys that hold something: { key, ...switch settings }

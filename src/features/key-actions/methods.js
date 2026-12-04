@@ -9,7 +9,7 @@
 // lie in one bank of 15 entries, 32 modes (4..32 flags only) with their own flash settings.
 // Mixed into Keyboard.prototype by keyboard.js.
 const P = require('../../protocol');
-const { parseSpec, toRecords, splitParts, mergeParts, fromRecord, usesModes, usesFlash } = require('./spec');
+const { parseSpec, toRecords, splitParts, mergeParts, fromRecord, usesModes, usesFlash, walkerOnly } = require('./spec');
 const M = require('./modes');
 
 const err = (msg) => Object.assign(new Error(msg), { status: 400 });
@@ -345,6 +345,7 @@ module.exports = {
       try { return parseSpec(spec, { slotOf: (k, w) => slotOf(M.LOOSE.slotOf(k), w), modeOf, self: slots[i], parts: v6, textSlot: (t) => textSlots.get(t)?.slot }); } catch (e) { throw prefixed(e, at(i)); }
     });
     if (!v6 && wires.some(M.usesHighModes)) throw err(NEEDS_V6);
+    if (wires.some((w) => w.rules.some(walkerOnly))) throw err('a mode start / end trigger, a depth test or a glide curve runs only on firmware that keeps the maps in its program (the rule walker, e.g. the X68MAX build)');
     const highest = Math.max(0, ...wires.flatMap((w) => w.rules.flatMap((x) => [...(x.need?.on ?? []), ...(x.need?.off ?? []),
       ...(x.output === M.OUT.MODE && x.trigger !== P.KA.ARG ? [x.a] : [])])));
     if (v2 && highest > modeCount(info)) throw err(`mode ${highest}: the keyboard has modes 1..${modeCount(info)}`);

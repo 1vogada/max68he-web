@@ -4,6 +4,7 @@
 (() => {
   const App = window.App;
   const MARKUP = `
+  <section class="panel wide" id="gp-mode" data-views="analog"></section>
   <p class="muted small gp-wizard-link" data-views="analog">Set up keys with depth / hold rules → <button type="button" class="link" data-goto="wizard">Key wizard</button></p>
   <section class="panel wide" id="gp-palette" data-views="analog" data-gp="setup">
     <h2>Controller mapping <span class="chip" id="gp-count">0 keys</span></h2>
@@ -44,7 +45,7 @@
   </section>
   <form class="panel" id="analog-board" data-views="analog" data-gp="setup" autocomplete="off">
     <h2>On the keyboard</h2>
-    <label class="toggle"><input type="checkbox" name="enabled"><span class="switch"></span> Run this mapping on the keyboard</label>
+    <label class="toggle"><input type="checkbox" name="enabled"><span class="switch"></span> On-board gamepad on (runs this page's mapping on the keyboard)</label>
     <label class="toggle"><input type="checkbox" name="keysStopTyping"><span class="switch"></span> Bound keys stop typing</label>
     <label hidden>Mouse speed at full press <output data-for="mouseSpeed"></output>
       <input type="range" name="mouseSpeed" min="100" max="4000" step="100"></label>
@@ -54,7 +55,7 @@
         <option value="off">No controller (gamepad off on USB)</option>
       </select>
       <span class="help" id="analog-mode-help">Xbox mode uses Windows' own driver; on Linux, Android, Mac and consoles keep the game controller.
-        Changing it reconnects the keyboard (about 2 s). Fn+Ctrl+X on the keyboard switches between the two.</span></label>
+        Changing it reconnects the keyboard (about 2 s). Fn+Ctrl+X on the keyboard steps through off, game controller and Xbox controller (arrows: dark, blue, green).</span></label>
     <p class="muted small" id="analog-board-note">The keyboard shows up as a game controller (HID / DirectInput, works with Steam Input) or an Xbox controller (below) and needs nothing running on the PC. Mouse targets (M ←, Click L, Wheel…) move the real pointer from the keyboard. Inverted bindings stay PC-only.</p>
   </form>
   <form class="panel" id="analog-bind" data-views="analog" data-gp="setup">
@@ -211,7 +212,7 @@
   // writes bindings + response settings (kept on the PC, and on the keyboard when it runs them)
   async function write(bindings, settings) {
     cfg = { ...cfg, ...(await App.api('POST', '/api/analog/set', { bindings, settings })) };
-    if (cfg.board !== undefined) fillBoard(cfg.board);
+    if (cfg.board !== undefined) App.controllerMode.fill(cfg.board);   // -> fillBoard (and the Controller mode switch)
     fillSettings();
     setTracker.clear();
     App.paintKeys();
@@ -435,8 +436,10 @@
           enabled: board.elements.enabled.checked, keysStopTyping: board.elements.keysStopTyping.checked,
           ...(!board.elements.mouseSpeed.closest('label').hidden && { mouseSpeed: Number(board.elements.mouseSpeed.value) }),
           ...((App.st.features ?? []).includes('xinput') && { output: board.elements.output.value }),
+          // switched on: this page's mapping and response go to the keyboard with it
+          ...(board.elements.enabled.checked && { mapping: 'analog' }),
         });
-        fillBoard(r.board);
+        App.controllerMode.fill(r.board);
         if (r.board?.reconnects) {
           const name = { hid: 'a game controller', xinput: 'an Xbox controller', off: 'a keyboard without controller' }[r.board.output];
           App.toast(`Saved. The keyboard reconnects as ${name} in about 2 seconds.`);
@@ -445,7 +448,10 @@
       },
       discard() { fillBoard(lastBoard); },
     });
-    api('POST', '/api/gamepad/board/get').then((r) => fillBoard(r.board)).catch(() => fillBoard(null));
+    // the Controller mode switch at the top (ui/controller-mode.js) reads the keyboard; this panel follows it
+    App.ui.controllerMode($('#gp-mode'), { link: false });
+    App.controllerMode.onChange(fillBoard);
+    App.controllerMode.refresh();
     api('POST', '/api/analog/get').then((c) => {
       cfg = c;
       c.curves.forEach((k) => $('#analog-settings').elements.curve.add(new Option(k === 'custom' ? 'custom (drag the points)' : k, k)));
@@ -472,7 +478,7 @@
     markup() { return MARKUP; }
     head() { return HEAD; }
     bind() { init(); }
-    show() { startStreams(); showTab(tab()); App.switchVizPanels.show(); }
+    show() { startStreams(); showTab(tab()); if (App.controllerMode.board !== undefined) App.controllerMode.refresh(); App.switchVizPanels.show(); }
     hide() { stopStreams(); App.gpTester.stop(); armed = null; App.switchVizPanels.hide(); }
     paint(slot, el) { return paint(slot, el); }
     keyDown(slot) { return keyDown(slot); }

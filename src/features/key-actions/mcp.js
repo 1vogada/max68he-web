@@ -4,7 +4,8 @@
 // The registry registers them (src/features/index.js); the JSON form is spec.js / modes.js / web/key-actions-core.js.
 const RULE_HELP = 'Each rule: { when, at?, ms?, mode?, do }. '
   + 'when: "press" (passes the press depth, light press), "down" (goes past at mm), "up" (comes back above at mm), '
-  + '"hold" (still pressed ms after the press, 10..10000), "tap" (let go within ms), "release" (all the way up). '
+  + '"hold" (still pressed ms after the press, 10..65535), "modeStart" / "modeEnd" with of: the mode (fires once when that mode turns on / off, '
+  + 'whatever the key does; mode tap, press, toggle or release; on firmware with the rule walker only), "tap" (let go within ms), "release" (all the way up). '
   + 'at: 0.1..4 mm (0.01 steps) for down / up. '
   + 'mode: "while" (on only while the condition holds; default for down), "press" (on until the key is all the way up; default for press / hold), '
   + '"tap" (a 15 ms tap, or once for move / glide / wheel; default for up / tap / release), "toggle" (flips on / off, stays on after key-up), "release" (turns that output off). '

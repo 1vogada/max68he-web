@@ -356,7 +356,8 @@ that differ are written. The call is generated: every settings block the schema 
 call): `'hid'` is the DirectInput gamepad that works on every device (the default), `'xinput'` an Xbox 360
 controller that every Windows PC game sees with Windows' own driver (not Linux, Android or consoles),
 `'off'` no gamepad on USB at all. Stored on the keyboard; a change reconnects the keyboard (about 2 s).
-Fn+Ctrl+X on the keyboard switches hid / xinput as well.
+Fn+Ctrl+X on the keyboard cycles the gamepad off -> on (hid) -> on (xinput) -> off and saves it; the arrows
+show it (blue hid, green xinput, a short red flash for off). Older firmware only switches hid / xinput.
 
 `kb.mode('Tilde', { flash: 'cyan', leaveFlash: false })` sets the same column's mode flash (feature
 'modeFlash'): 3 flashes when the mode turns on, 1 when it turns off, per mode; it shows with the hold bar

@@ -50,9 +50,11 @@ function parseScriptStatus(r) {
     // VM 3: codeMax is the store's room for program + setup, progMax the program the verifier takes
     progMax: r[13] >= 3 ? u16(38) : u16(14),
     // VM 4: [40] bit0 = the rule walker runs rule tables (builds without the native engine), bit1 = mode layers,
-    // bit2 = the walker's glide / axis-from-depth outputs (rule-table.js encodes them) and the Fn + Esc hatch
+    // bit2 = the walker's glide / axis-from-depth outputs (rule-table.js encodes them) and the Fn + Esc hatch,
+    // bit4 = its extras: the mode start / end trigger (rules { when: 'modeStart' | 'modeEnd', of }), depth tests in
+    // conditions (if { deeper | notDeeper }) and glide curves
     rulesWalker: r[13] >= 4 && Boolean(r[40] & 1), modeLayers: r[13] >= 4 && Boolean(r[40] & 2),
-    ruleOutputs: r[13] >= 4 && Boolean(r[40] & 4) };
+    ruleOutputs: r[13] >= 4 && Boolean(r[40] & 4), walkerExtras: r[13] >= 4 && Boolean(r[40] & 16) };
 }
 
 module.exports = { SCRIPT, SCRIPT_ERRORS, scriptPacket, scriptWritePackets, scriptCommitPacket, parseScriptStatus };

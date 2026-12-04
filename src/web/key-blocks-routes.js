@@ -35,7 +35,8 @@ function keyBlocksRoutes({ httpError, keyboard = null, file = FILE }) {
       const ws = body?.workspace;
       if (ws !== null && (typeof ws !== 'object' || Array.isArray(ws))) throw httpError(400, 'workspace is a Blockly workspace (JSON object) or null');
       const text = JSON.stringify({ workspace: ws, savedAt: new Date().toISOString() });
-      if (text.length > MAX_BYTES) throw httpError(400, `the blocks are too big to keep (${text.length} B, at most ${MAX_BYTES})`);
+      const size = new TextEncoder().encode(text).length;   // bytes, not characters (a non-ASCII character takes 2 to 4)
+      if (size > MAX_BYTES) throw httpError(400, `the blocks are too big to keep (${size} B, at most ${MAX_BYTES})`);
       const k = await onBoard();
       let kept = { stored: false };
       if (k) {

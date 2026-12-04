@@ -117,7 +117,7 @@ test('every page id from before the regroup still opens a page (App.goto(old id)
 
 test('split pages: tabs where a page was overloaded, the gallery holds the builder', () => {
   const r = realNav();
-  assert.deepStrictEqual(r.tabs('actuation'), ['actuation', 'rt', 'switch-types', 'calibration']);
+  assert.deepStrictEqual(r.tabs('actuation'), ['actuation', 'rt', 'switch-types', 'learn', 'bounce', 'calibration']);
   assert.deepStrictEqual(r.tabs('stats'), ['stats', 'speed']);
   assert.deepStrictEqual(r.tabs('settings'), ['settings', 'interface', 'ai-key', 'kb-reset']);
   assert.deepStrictEqual(r.tabs('features'), ['gallery', 'features']);

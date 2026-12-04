@@ -55,7 +55,10 @@
   const hasFlash = () => (App.st.features ?? []).includes('modeFlash');
   const boardKeys = () => [...App.keyEls.values()].map((el) => el.dataset.name).filter(Boolean);
   const engineOf = (r) => (typeof r.engine === 'number' ? r.engine : r.engine?.version ?? 0);
-  const modesOf = (list) => blankModes().map((m) => ({ ...m, ...(list ?? []).find((x) => x.id === m.id) }));
+  // modes 1..3 always (blank until named), plus every other mode the keyboard has (4..32 on key action engine 6):
+  // a rule in mode 5 keeps mode 5 in its dropdown instead of falling back to the first option
+  const modesOf = (list) => [...new Set([1, 2, 3, ...(list ?? []).filter((x) => x.name).map((x) => x.id)])].sort((a, b) => a - b)
+    .map((id) => ({ id, name: '', active: false, ...(list ?? []).find((x) => x.id === id) }));
 
   // what the keyboard has now: rules, mode names, engine; and the saved workspace (or one rebuilt)
   async function reload({ keepWorkspace = false } = {}) {
@@ -71,6 +74,7 @@
         S.caps = engineOf(r) >= 2 || feats.includes('keyModes');
         S.engine = engineOf(r);
         S.maxKeys = r.info?.entries ?? 16;
+        S.walkerExtras = Boolean(r.info?.walkerExtras);   // mode start / end, depth tests, glide curves (the rule walker)
         App.ui.showError($('#kb-panel'), null);
       } catch (e) {
         S.caps = feats.includes('keyModes');
@@ -167,7 +171,7 @@
   function recompile() {
     if (!S.ws) return null;
     const json = S.B.serialization.workspaces.save(S.ws);
-    const r = C().compile(json, { modes: S.modes, engine: S.engine, flash: hasFlash(), maxKeys: S.maxKeys ?? 16 });
+    const r = C().compile(json, { modes: S.modes, engine: S.engine, flash: hasFlash(), maxKeys: S.maxKeys ?? 16, walkerExtras: S.walkerExtras });
     for (const [id, msg] of Object.entries(S.serverWarn)) (r.warnings[id] ??= []).push(msg);
     for (const b of S.ws.getAllBlocks(false)) {
       const w = r.warnings[b.id]?.join('\n') ?? null;
@@ -205,7 +209,8 @@
     if (!S.caps) throw new Error(S.why);
     if (!r.ok) throw new Error('Some blocks have a warning: fix them first (the ⚠ sign on each says why)');
     const before = { names: S.storedModes.map((m) => ({ ...m })), maps: S.maps.map(strip), workspace: S.storedWs };
-    const after = { names: S.modes.map((m) => ({ ...m })), batch: r.batch({ keyOpts: S.keyOpts, stored: S.maps.map((m) => m.key) }), workspace: r.json };
+    // only keys the blocks could show are "stored": a key whose maps they couldn't read is left as it is, never removed
+    const after = { names: S.modes.map((m) => ({ ...m })), batch: r.batch({ keyOpts: S.keyOpts, stored: S.maps.filter((m) => m.key && convertible(m)).map((m) => m.key) }), workspace: r.json };
     S.serverWarn = {};
     try { await writeAll(after); } catch (e) { placeServerError(e.message, r); throw e; }
     await reload({ keepWorkspace: true });

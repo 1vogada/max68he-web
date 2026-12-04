@@ -28,7 +28,7 @@
     markup() { return '<section class="panel wide" id="quick-panel" data-views="quick"></section>'; }
     bind() { this.$('#quick-panel').onclick = (e) => { const b = e.target.closest('[data-open]'); if (b) App.goto(b.dataset.open); }; }
     state() { if (this.shown) this.draw(); }
-    show() { this.draw(); }
+    show() { this.draw(); App.controllerMode.refresh(); }
 
     draw() {
       const { st } = App;
@@ -51,6 +51,9 @@
           ${card('settings', 'Polling rate', `${st.pollingRateHz ?? '–'} Hz`, 'how often the keyboard reports to the PC')}
           ${card('profiles', 'Profile', esc(App.profileMeta?.onboard?.[st.profile]?.name ?? `${st.profile + 1} of 4`), `profile ${st.profile + 1} of 4: switch, save or load profiles`)}
         </div>`;
+      // Controller mode (ui/controller-mode.js): one card made once, moved into each redraw so it keeps its state
+      if (!this.cm) this.cm = App.ui.controllerMode(Object.assign(document.createElement('div'), { className: 'quick-card' }), { heading: 'h3' });
+      box.querySelector('.quick-grid').prepend(this.cm);
       const perf = this.$('#quick-perf');
       if (perf) {
         perf.onchange = () => App.busy(box, 'Saving…', async () => {

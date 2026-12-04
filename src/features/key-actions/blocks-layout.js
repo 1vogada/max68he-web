@@ -88,9 +88,9 @@ function encode(ws, { maps = [], modes = [] } = {}) {
     }
     if (ok) return out;
   }
-  const text = JSON.stringify(noIds(ws));
-  if (text.length > MAX_WS) throw new Error(`the blocks are too big to keep (${text.length} B, at most ${MAX_WS})`);
-  return [FORM.workspace, ...utf8(text)];
+  const bytes = utf8(JSON.stringify(noIds(ws)));   // the limit is in bytes: a non-ASCII character takes 2 to 4
+  if (bytes.length > MAX_WS) throw new Error(`the blocks are too big to keep (${bytes.length} B, at most ${MAX_WS})`);
+  return [FORM.workspace, ...bytes];
 }
 
 // bytes -> { form, workspace (Blockly JSON | null) }; a positions layout that no longer fits the maps -> null workspace

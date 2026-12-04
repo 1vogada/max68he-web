@@ -286,7 +286,7 @@ test('checkImage refuses other boards, other files, and images too big for the a
   assert.match(R.checkImage(vec).error, /vector table/);
 });
 
-const BUILT = path.join(__dirname, '..', '..', 'x68max-firmware', 'firmware', 'build', '2755', 'ry5088_2755_rydfu.bin');
+const BUILT = path.join(process.env.MAX68HE_FIRMWARE_DIR ?? path.join(__dirname, '..', '..', 'x68max-firmware'), 'firmware', 'build', '2755', 'ry5088_2755_rydfu.bin');
 test('checkImage accepts the real open-firmware build', { skip: !fs.existsSync(BUILT) && 'no firmware build next to this checkout' }, () => {
   const c = R.checkImage(fs.readFileSync(BUILT), { name: path.basename(BUILT) });
   assert.strictEqual(c.ok, true, c.error);
@@ -354,6 +354,29 @@ test('over WebHID: the same packets, order and waits as over node-hid', async ()
   assert.deepStrictEqual(w.log, n.log);
   assert.deepStrictEqual(w.log, expected(smallImage()).steps);
   assert.deepStrictEqual(rw, rn);
+});
+
+test('the real open-firmware build, flashed over WebHID: every chunk in order, the checksum, the keyboard back', { skip: !fs.existsSync(BUILT) && 'no firmware build next to this checkout' }, async () => {
+  delete require.cache[require.resolve('../web-build/node-hid')];   // a fresh shim: the one above is bound to its own fake
+  const webhid = require('../web-build/node-hid');
+  const w = fakeNavigatorHid();
+  await webhid.init(w.api);
+  const img = fs.readFileSync(BUILT);
+  const c = R.checkImage(img, { name: path.basename(BUILT) });
+  assert.strictEqual(c.ok, true, c.error);
+  const done = [];
+  const r = await new R.Updater({ hid: webhid, sleep: w.sleep }).flash(c.slice, { progress: (k, n) => done.push(k === n) });
+  const { steps, n, sum } = expected(img);
+  assert.deepStrictEqual(w.log, steps, 'the same packets, order and waits as ry-flash.exe');
+  assert.strictEqual(n, c.chunks);
+  assert.strictEqual(sum, c.checksum);
+  assert.strictEqual(done.length, n);
+  assert.strictEqual(done.at(-1), true);
+  assert.deepStrictEqual([r.mode, r.devId, r.postDevId], ['normal', 2755, 2755]);
+  // ry-flash's pacing: never two chunks closer than 10 ms (a faster write can boot-loop the board)
+  const chunkT = w.log.filter((l) => l[1] === 'boot' && l[2] === 'send').slice(1, -1).map((l) => l[0]);   // between START and COMPLETE
+  assert.strictEqual(chunkT.length, n);
+  assert.ok(chunkT.every((t, k) => k === 0 || t - chunkT[k - 1] >= 10));
 });
 
 test('the page\'s messages: a failed write always says flash again; nothing written says so', () => {

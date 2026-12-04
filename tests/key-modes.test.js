@@ -256,8 +256,8 @@ test('modes and conditions: bytes, defaults and every refusal', () => {
   const w = K.parseSpec({ key: 'W', rules: [{ when: 'press', if: { held: ['Ctrl', 'Fn'], mode: [1, 3], notMode: 2 }, do: { gamepad: 'A' } }] });
   assert.deepStrictEqual(w.rules[0].need, { keys: ['LCtrl', 'Fn'], on: [1, 3], off: [2] }, 'Ctrl means the left one');
   const r = (c, re) => badRule({ when: 'press', if: c, do: { gamepad: 'A' } }, re);
-  r('Fn', /rules\[0\]\.if: if is \{ held\?, notHeld\?, mode\?, notMode\? \}/);
-  r({}, /if needs held, notHeld, mode or notMode/);
+  r('Fn', /rules\[0\]\.if: if is \{ held\?, notHeld\?, mode\?, notMode\?, deeper\? \| notDeeper\? \}/);
+  r({}, /if needs held, notHeld, mode, notMode, deeper or notDeeper/);
   r({ keys: ['Fn'] }, /unknown field "keys"/);
   r({ held: [] }, /held is a list of 1..3 keys/);
   r({ held: ['A', 'B', 'C', 'D'] }, /held is a list of 1..3 keys/);
@@ -481,7 +481,7 @@ test('flash rule (output 11): [trigger, TIMES, tval, 11, R, G, B], defaults, eve
     badRule({ when: 'press', do: d }, re);
   }
   badRule({ when: 'press', mode: 'tap', do: { flash: true } }, /a flash has no mode/);
-  badRule({ when: 'hold', ms: 5, do: { flash: true } }, /ms is a whole number within 10..10000/);
+  badRule({ when: 'hold', ms: 5, do: { flash: true } }, /ms is a whole number within 10..65535/);
   assert.ok(K.usesFlash(K.parseSpec({ key: 'W', rules: [{ when: 'press', do: { flash: true } }] })));
   assert.ok(!K.usesModes(K.parseSpec({ key: 'W', rules: [{ when: 'press', do: { flash: true } }] })), 'not an engine 2 output');
 });

@@ -37,13 +37,28 @@ function startedAt(pid) {
   } catch { return null; }
 }
 
+// The program a pid runs ('node.exe', 'node'), lower case; null if that can't be found out.
+function imageName(pid) {
+  try {
+    const out = process.platform === 'win32'
+      ? cp.execFileSync('tasklist.exe', ['/FI', `PID eq ${Number(pid)}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 8000, windowsHide: true })
+      : cp.execFileSync('ps', ['-o', 'comm=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 8000 });
+    const m = process.platform === 'win32' ? /^"([^"]+)","(\d+)"/m.exec(out) : [null, out.trim()];
+    if (!m || (process.platform === 'win32' && Number(m[2]) !== Number(pid))) return null;
+    return path.basename(m[1]).toLowerCase() || null;
+  } catch { return null; }
+}
+
 // The holder named in the lock still runs: its pid is alive and, when the file has a
-// start time, that pid started then (else the pid was reused). Unknown counts as running.
+// start time, that pid started then (else the pid was reused). When the start time can't
+// be read, a pid that now runs something other than node is a reused one too; only a
+// node process (or one that can't be looked at at all) still counts as the holder.
 function holderRuns(h) {
   if (!alive(h.pid)) return false;
-  if (!Number.isFinite(h.started)) return true;   // written before start times were kept
-  const s = startedAt(h.pid);
-  return s === null || Math.abs(s - h.started) <= SAME_START_MS;
+  const s = Number.isFinite(h.started) ? startedAt(h.pid) : null;
+  if (s !== null) return Math.abs(s - h.started) <= SAME_START_MS;
+  const name = imageName(h.pid);
+  return name === null || /^node(\.exe)?$/.test(name);
 }
 
 function holder(file) {
@@ -91,5 +106,17 @@ function release() {
 }
 
 process.on('exit', release);
+// Ctrl+C, Ctrl+Break, a closed console window or a kill: node ends at once on these
+// without 'exit', which left the lock behind. A program with its own handler (the web
+// UI, the MCP server) closes the keyboard and exits itself, and 'exit' releases then.
+for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1], ['SIGBREAK', 21]]) {
+  try {
+    process.on(sig, () => {
+      if (process.listenerCount(sig) > 1) return;
+      release();
+      process.exit(128 + n);
+    });
+  } catch { /* signal not there on this platform */ }
+}
 
 module.exports = { acquire, release, fileFor, startedAt, FILE, OWNER, STARTED };

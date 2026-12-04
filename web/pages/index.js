@@ -14,7 +14,7 @@
   // Settings' module draws General, AI assistant, Reset, and the Calibration (Switches) and Speed (Key stats) tabs
   const SETTINGS = ['ui/schema-form.js', 'pages/settings.js'];
 
-  page({ id: 'quick', group: 'Start', label: 'Quick settings', icon: '⚡', board: false, files: [...EFFECTS, 'pages/quick.js'],
+  page({ id: 'quick', group: 'Start', label: 'Quick settings', icon: '⚡', board: false, files: [...EFFECTS, 'ui/controller-mode.js', 'pages/quick.js'],
     hint: 'The settings you change most, at a glance. Click a card to open its page.' });
   page({ id: 'profiles', group: 'Start', label: 'My profiles', icon: '▣', board: false, files: ['pages/profiles.js'],
     hint: 'The keyboard keeps four profiles on board; the active one is what every page shows and edits. Back one up to a file or load one from a file.' });
@@ -30,6 +30,14 @@
   page({ id: 'switch-types', parent: 'actuation', label: 'Switch types', selects: 'many', openFw: true, api: 2, aliases: ['switch-presets'],
     files: ['pages/switch-types.css', 'pages/switch-types.js'],
     hint: 'Fitted other Hall-effect switches (Gateron, Wooting Lekker…)? Select their keys, pick the switch, Apply: the keyboard then measures their real travel, so actuation and rapid trigger stay true millimetres. Open firmware.' });
+  // Learn (open firmware): the keyboard measures how deep you press and sets the actuation from it
+  page({ id: 'learn', parent: 'actuation', label: 'Learn', selects: 'many', openFw: true, aliases: ['learn-actuation'],
+    files: ['pages/learn.css', 'pages/learn.js'],
+    hint: 'Let your typing set the actuation. Learn as I type: the app tunes each key by itself while you type anywhere (minitype too). Or select keys (or All), Start, press them, Save: every selected key gets the share you pick of your lightest press. Open firmware.' });
+  // Bounce guard (open firmware): a key springing back up types once, releases never delayed
+  page({ id: 'bounce', parent: 'actuation', label: 'Bounce guard', selects: 'many', openFw: true, aliases: ['debounce', 'chatter'],
+    files: ['pages/bounce.js'],
+    hint: 'A key that bounces when it springs back up (the spacebar most) can type twice. Set a guard window and depth, select keys and Guard them: for that window a key only types past the guard depth. Releases are never delayed. Open firmware.' });
   // Calibration was a panel of Settings; it is about how the switches measure, so it is a Switches tab now
   page({ id: 'calibration', parent: 'actuation', label: 'Calibration', board: false, aliases: ['calib'], files: SETTINGS,
     hint: 'Measures each key\'s real travel so the same depth means the same on every key. Open firmware.' });
@@ -75,7 +83,7 @@
     hint: 'Stack up to three more effects over your lighting effect, each on its own keys: e.g. Reactive added over a wave, your per-key colours on WASD. Select keys on the board for a layer; Save and the keyboard draws them.' });
 
   page({ id: 'analog', group: 'Gamepad & mouse', label: 'Gamepad & mouse', title: 'Gamepad', icon: '✚', selects: 'one', aliases: ['gamepad'],
-    files: ['gp-curve.js', 'gp-tester.js', 'switch-viz.js', 'switch-viz-panels.js', 'pages/analog.js'],
+    files: ['gp-curve.js', 'gp-tester.js', 'switch-viz.js', 'switch-viz-panels.js', 'ui/controller-mode.js', 'pages/analog.js'],
     hint: 'Turn keys into gamepad sticks, triggers and buttons: the deeper you press, the further the stick moves. Click a key to bind it; press keys to see the controller move.' });
 
   page({ id: 'stats', group: 'Tools & stats', label: 'Key stats', tab: 'Presses', icon: '▤', openFw: true, api: 2, files: ['pages/stats.js'],
@@ -83,7 +91,7 @@
   page({ id: 'speed', parent: 'stats', label: 'Speed', board: false, files: SETTINGS,
     hint: 'How fast the keyboard reads its sensors and handles them. Nothing here changes settings.' });
   page({ id: 'gamepad-test', after: 'stats', group: 'Tools & stats', label: 'Gamepad tester', icon: '◎', board: false,
-    aliases: ['gamepad-tester', 'joy'], files: ['pages/gamepad-test.css', 'pages/gamepad-test.js'],
+    aliases: ['gamepad-tester', 'joy'], files: ['pages/gamepad-test.css', 'ui/controller-mode.js', 'pages/gamepad-test.js'],
     hint: 'What the PC sees from the keyboard\'s gamepad (and any other controller), live. Press a bound key to start.' });
   page({ id: 'assistant', group: 'Tools & stats', label: 'Assistant', icon: '✧', board: false, files: ['pages/assistant.js'],
     hint: 'Ask DeepSeek to set up the keyboard. It uses the same tools as the MCP server; every change waits for your Confirm.' });

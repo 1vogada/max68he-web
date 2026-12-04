@@ -109,7 +109,8 @@ const keyActions = {
           const t = clone(trigger);
           const v = clone(value);
           const base = { when: t };
-          if (v !== undefined) base[['down', 'up', 'past', 'above'].includes(t) ? 'at' : 'ms'] = v;
+          // value: at (mm) for down / up, the mode for modeStart / modeEnd, else ms
+          if (v !== undefined) base[['down', 'up', 'past', 'above'].includes(t) ? 'at' : ['modeStart', 'modeEnd'].includes(t) ? 'of' : 'ms'] = v;
           return ruleBuilder(list, base);
         },
         actionMap(o) { return each('map', { opts: clone(o) ?? {} }); },
@@ -231,7 +232,7 @@ const keyActions = {
       const r = { ...rule };
       const ALIAS = { past: 'down', above: 'up', held: 'hold', pressed: 'press', released: 'release', tapped: 'tap' };
       if (typeof r.when === 'string' && ALIAS[r.when]) r.when = ALIAS[r.when];
-      if (r.when === 'down' || r.when === 'up') { if (r.ms !== undefined) { r.at = r.ms; delete r.ms; } } else if (r.at !== undefined) { r.ms = r.at; delete r.at; }
+      if (r.when === 'down' || r.when === 'up') { if (r.ms !== undefined) { r.at = r.ms; delete r.ms; } } else if (r.at !== undefined && r.when !== 'modeStart' && r.when !== 'modeEnd') { r.ms = r.at; delete r.at; }
       if (typeof r.mode === 'string' && !['press', 'release', 'tap', 'toggle', 'while'].includes(r.mode)) {
         err(at, `.mode() is how the output acts (.how() is the same): press, release, tap, toggle or while (not ${show(r.mode)}; for "only in mode ${r.mode}" use .if({ mode: ${show(r.mode)} }))`);
         return null;

@@ -136,8 +136,9 @@ const HOST_CAPS4 = ['script', 'selfTest', 'indicators', 'onboardSettings', 'keyT
   'switchTypes'];   // 14: switch types per key (0xFE 21/22, features/switch-types); word 4 is full
 const CAPS4_VALID = 0x8000;
 // fifth word (CAPS [38..39], bit 15 = the word is there; older firmware leaves the request's zeros):
-// 0 ledLayers (lighting layers 2..4, 0xFE 23..26, src/features/lighting/layers.js)
-const HOST_CAPS5 = ['ledLayers'];
+// 0 ledLayers (lighting layers 2..4, 0xFE 23..26, src/features/lighting/layers.js), 1 onboardLearn (learn from
+// software, 0xFE 27, src/features/onboard-learn), 2 bounceGuard (the bounce guard block 0xFE 28/29, generated), 3 bounceGuard2 (its group 2, 0xFE 30/31)
+const HOST_CAPS5 = ['ledLayers', 'onboardLearn', 'bounceGuard', 'bounceGuard2'];
 const CAPS5_VALID = 0x8000;
 
 function parseCaps(r) {

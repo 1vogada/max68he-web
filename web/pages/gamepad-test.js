@@ -11,6 +11,7 @@
   App.page.define('gamepad-test', class extends App.Page {
     markup() {
       return `
+  <section class="panel" id="gpt-cm" data-views="gamepad-test"></section>
   <section class="panel" data-views="gamepad-test">
     <h2>Keyboard gamepad</h2>
     <p class="muted small" id="gpt-mode">Reading the keyboard…</p>
@@ -27,26 +28,26 @@
 
     bind() {
       this.$('#gpt-refresh').addEventListener('click', () => this.readBoard());
+      // Controller mode at one click (ui/controller-mode.js); its reads and writes refresh the summary below
+      App.ui.controllerMode(this.$('#gpt-cm'));
+      App.controllerMode.onChange((b) => this.describe(b));
       this.onConnect = () => this.draw(true);
       window.addEventListener('gamepadconnected', this.onConnect);
       window.addEventListener('gamepaddisconnected', this.onConnect);
     }
 
-    async readBoard() {
+    readBoard() { return App.controllerMode.refresh(); }
+
+    // the keyboard's gamepad in one line (null: none, or it could not be read)
+    describe(b) {
       const el = this.$('#gpt-mode');
-      try {
-        const r = await App.api('POST', '/api/gamepad/board/get', {});
-        const b = r.board;
-        if (!b) { el.textContent = 'This keyboard has no on-board gamepad (open firmware only).'; return; }
-        const mode = { hid: 'normal controller (HID)', xinput: 'Xbox controller (XInput)', off: 'no controller' };
-        const keys = new Map((App.st?.keys ?? []).map((k) => [k.slot, k.name]));
-        const binds = b.bindings.map((x) => `${esc(keys.get(x.slot) ?? `slot ${x.slot}`)} → ${esc(x.target)}`).join(', ') || 'none';
-        el.innerHTML = `Gamepad <b>${b.enabled ? 'on' : 'off'}</b> · shows up as <b>${esc(mode[b.activeOutput] ?? b.activeOutput)}</b>`
-          + `${b.xinputFellBack ? ' (Xbox mode fell back to HID)' : ''} · curve ${esc(b.curve)}, dead zone ${b.deadzoneMm} mm,`
-          + ` full at ${b.fullMm} mm · bindings: ${binds}. Fn + Ctrl + X switches the mode.`;
-      } catch (e) {
-        el.textContent = `Could not read the keyboard: ${e.message}`;
-      }
+      if (!b) { el.textContent = 'No on-board gamepad read: it needs the open firmware and a connected keyboard.'; return; }
+      const mode = { hid: 'normal controller (HID)', xinput: 'Xbox controller (XInput)', off: 'no controller' };
+      const keys = new Map((App.st?.keys ?? []).map((k) => [k.slot, k.name]));
+      const binds = b.bindings.map((x) => `${esc(keys.get(x.slot) ?? `slot ${x.slot}`)} → ${esc(x.target)}`).join(', ') || 'none';
+      el.innerHTML = `Gamepad <b>${b.enabled ? 'on' : 'off'}</b> · shows up as <b>${esc(mode[b.activeOutput] ?? b.activeOutput)}</b>`
+        + `${b.xinputFellBack ? ' (Xbox mode fell back to HID)' : ''} · curve ${esc(b.curve)}, dead zone ${b.deadzoneMm} mm,`
+        + ` full at ${b.fullMm} mm · bindings: ${binds}. Fn + Ctrl + X switches the mode.`;
     }
 
     draw(rebuild) {

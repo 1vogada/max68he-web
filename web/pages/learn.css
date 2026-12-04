@@ -1,0 +1,7 @@
+/* Switches > Learn (pages/learn.js) */
+.lrn-live { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.lrn-big { font-size: 1.6em; font-weight: 600; }
+.lrn-facts { display: flex; gap: 24px; flex-wrap: wrap; margin: 4px 0; }
+#tl-box { display: block; width: 100%; box-sizing: border-box; min-height: 4.5em; font-family: var(--mono, monospace); }
+#tl-panel label:has(#tl-box) { display: block; }
+.tl-list { margin: 4px 0; padding-left: 18px; }

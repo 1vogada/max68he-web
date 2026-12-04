@@ -37,6 +37,7 @@ const FEATURES = [
   require('./stats'),
   require('./scan'),
   require('./calibration'),
+  require('./onboard-learn'),  // learn actuation from presses, started from software (open firmware onboardLearn)
   require('./switch-types'),  // switch types per key (open firmware switchTypes): other Hall switches' travel
   require('./key-actions'),
   require('./script'),

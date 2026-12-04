@@ -93,7 +93,7 @@ function toKbcode(table) {
     const opts = { ...(map.press !== undefined && map.press !== 0.3 && { press: map.press }), ...(map.gap !== undefined && map.gap !== 0.1 && { gap: map.gap }), ...(map.alsoType && { alsoType: true }) };
     if (Object.keys(opts).length) L.push(`${k}.actionMap(${q(opts)});`);
     for (const r of map.rules) {
-      const v = r.at ?? r.ms;
+      const v = r.of !== undefined ? q(r.of) : r.at ?? r.ms;
       L.push(`${k}.when(${q(r.when)}${v !== undefined ? `, ${v}` : ''})${r.if ? `.if(${q(r.if)})` : ''}${r.mode ? `.how(${q(r.mode)})` : ''}.do(${q(r.do)});`);
     }
   }

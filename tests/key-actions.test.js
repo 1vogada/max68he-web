@@ -123,9 +123,9 @@ test('validation: triggers, depths, times, modes', () => {
   badRule({ when: 'down', at: 0.09, do: A }, /at is a number within 0.1..4 mm/);
   badRule({ when: 'up', at: 4.1, do: A }, /at is a number within 0.1..4 mm/);
   badRule({ when: 'down', at: 1, ms: 5, do: A }, /down takes at \(mm\), not ms/);
-  badRule({ when: 'hold', do: A }, /ms is a whole number within 10..10000/);
-  badRule({ when: 'hold', ms: 9, do: A }, /ms is a whole number within 10..10000/);
-  badRule({ when: 'tap', ms: 10001, do: A }, /ms is a whole number within 10..10000/);
+  badRule({ when: 'hold', do: A }, /ms is a whole number within 10..65535/);
+  badRule({ when: 'hold', ms: 9, do: A }, /ms is a whole number within 10..65535/);
+  badRule({ when: 'tap', ms: 65536, do: A }, /ms is a whole number within 10..65535/);
   badRule({ when: 'tap', ms: 100.5, do: A }, /ms is a whole number/);
   badRule({ when: 'hold', ms: 100, at: 1, do: A }, /hold takes ms, not at/);
   badRule({ when: 'press', at: 1, do: A }, /press takes no at or ms/);
@@ -180,7 +180,7 @@ test('validation: outputs', () => {
 });
 
 test('defaults: modes per trigger, once-outputs tap, header defaults', () => {
-  assert.deepStrictEqual(C.DEFAULT_MODE, { down: 'while', up: 'tap', hold: 'press', tap: 'tap', press: 'press', release: 'tap' });
+  assert.deepStrictEqual(C.DEFAULT_MODE, { down: 'while', up: 'tap', hold: 'press', tap: 'tap', press: 'press', release: 'tap', modeStart: 'tap', modeEnd: 'tap' });
   assert.strictEqual(C.defaultMode({ when: 'down', do: { glide: [4, 0], ms: 10 } }), 'tap');
   assert.strictEqual(C.defaultMode({ when: 'hold', do: { key: 'A' } }), 'press');
   assert.deepStrictEqual(C.allowedModes('up', 'key'), ['press', 'release', 'tap', 'toggle']);

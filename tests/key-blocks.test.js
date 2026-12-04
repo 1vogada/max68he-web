@@ -66,7 +66,7 @@ test('slots: mouse keys take 2 of a key\'s 6; over 6 warns on every block of tha
   assert.match(Object.values(r.warnings)[0][0], /8 rule slots; a key has 6/);
 });
 
-test('what the keyboard can\'t do warns on its block: or, not over a depth, depth tests, 4 held keys, mode start, stray blocks', () => {
+test('what the keyboard can\'t do warns on its block: depth tests and mode start on old firmware, 4 held keys, stray blocks; or / not compile', () => {
   const ifWith = (cond, key = 'X') => {
     const hat = blk('kb_when_pressed', { KEY: key }, { x: 0, y: n });
     const c = blk('kb_if', {}, { inputs: { COND: { block: cond }, DO: { block: blk('kb_key', { OP: 'tap', KEY: 'A' }) } } });
@@ -82,13 +82,18 @@ test('what the keyboard can\'t do warns on its block: or, not over a depth, dept
   const start = blk('kb_when_mode', { MODE: '1', EDGE: 'start' }, { x: 0, y: 900 });
   const stray = blk('kb_key', { OP: 'tap', KEY: 'A' }, { x: 0, y: 950 });
   const ws = { blocks: { blocks: [ifWith(or)[0], ifWith(not)[0], ifWith(deeper)[0], h4, start, stray] } };
-  const w = B.compile(ws, { modes: MODES }).warnings;
-  assert.match(w[or.id][0], /"or"/);
-  assert.match(w[not.id][0], /"not"/);
-  assert.match(w[deeper.id][0], /depth as a condition/);
+  const w = B.compile(ws, { modes: MODES, walkerExtras: false }).warnings;
+  assert.ok(!w[or.id], 'an "or" compiles');
+  assert.match(w[deeper.id][0], /how deep a key is needs a newer open firmware/);
   assert.match(w[c4.id][0], /at most 3 held \/ not held keys/);
-  assert.match(w[start.id][0], /mode starting or ending/);
+  assert.match(w[start.id][0], /mode starting or ending needs a newer open firmware/);
   assert.match(w[stray.id][0], /under a "when" block/);
+  // on a keyboard with the walker's extras: the or is two exclusive rules, not <deeper> a notDeeper test
+  const r = B.compile({ blocks: { blocks: [ifWith(or)[0], ifWith(not, 'Y')[0]] } }, { modes: MODES, walkerExtras: true });
+  assert.deepStrictEqual(r.warnings, {});
+  const maps = r.batch().maps;
+  assert.deepStrictEqual(maps[0].rules.map((x) => x.if), [{ held: ['Fn'] }, { held: ['LCtrl'], notHeld: ['Fn'] }]);
+  assert.deepStrictEqual(maps[1].rules[0].if, { notDeeper: { key: 'W', mm: 1.5 } });
   const gone = B.compile({ blocks: { blocks: [Object.assign(remap('A', 'mouse:L'), { fields: { MODE: '2', KEY: 'A', TARGET: 'mouse:L' } })] } }, { modes: MODES });
   assert.match(Object.values(gone.warnings)[0][0], /Mode 2 doesn't exist/);
 });
@@ -250,4 +255,53 @@ test('more keys than the key action table holds: a warning on the blocks of the 
   assert.strictEqual(msgs.filter((m) => /^Only 6 keys can have blocks/.test(m)).length, 2);
   assert.ok(msgs.some((m) => /key 7\./.test(m)) && msgs.some((m) => /key 8\./.test(m)));
   assert.strictEqual(r.ok, false);
+});
+
+test('a disabled block (right-click "Disable Block") does nothing: a hat with its stack, an action, a C-block with its inside, a remap', () => {
+  const on = blk('kb_when_pressed', { KEY: 'A' }, { x: 20, y: 20 });
+  on.next = { block: chain(blk('kb_key', { OP: 'tap', KEY: 'B' }), blk('kb_key', { OP: 'tap', KEY: 'C' }, { disabledReasons: ['MANUALLY_DISABLED'] }),
+    blk('kb_while_mode', { MODE: '1' }, { enabled: false, inputs: { DO: { block: blk('kb_key', { OP: 'tap', KEY: 'D' }) } } }),
+    blk('kb_key', { OP: 'tap', KEY: 'E' })) };
+  const off = blk('kb_when_pressed', { KEY: 'F' }, { x: 20, y: 300, disabledReasons: ['MANUALLY_DISABLED'] });
+  off.next = { block: blk('kb_key', { OP: 'tap', KEY: 'G' }) };
+  const remaps = Object.assign(chain(remap('H', 'mouse:L'), Object.assign(remap('J', 'mouse:R'), { disabledReasons: ['MANUALLY_DISABLED'] })), { x: 20, y: 500 });
+  const r = B.compile({ blocks: { languageVersion: 0, blocks: [on, off, remaps] } }, { modes: MODES });
+  assert.deepStrictEqual(r.warnings, {});
+  assert.deepStrictEqual(r.blocks.map((b) => `${b.key}:${b.do.key ?? b.do.mouse}`), ['A:B', 'A:E', 'H:L'], 'C, D (inside the disabled while), F / G and J left out');
+});
+
+test('hold / tap times keep whole milliseconds: the seconds fields are 0.001 precise (1005 ms stays 1005)', () => {
+  const defs = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'key-blocks-defs.js'), 'utf8');   // browser-only file
+  for (const f of ["numF('SECS', 3, 0.01, 65.535, 0.001)", "numF('WITHIN', 0.2, 0.01, 65.535, 0.001)"]) assert.ok(defs.includes(f), f);
+  const maps = [{ key: 'A', rules: [{ when: 'hold', ms: 1005, do: { key: 'B' } }, { when: 'tap', ms: 215, do: { key: 'C' } }] }];
+  const ws = B.decompile(maps, MODES);
+  // as Blockly loads a field_number: rounded to its precision
+  for (const b of ws.blocks.blocks) for (const f of ['SECS', 'WITHIN']) if (f in b.fields) b.fields[f] = Math.round(b.fields[f] / 0.001) * 0.001;
+  assert.deepStrictEqual(B.compile(ws, { modes: MODES }).batch().maps, maps, '1005 / 215 ms come back as they were');
+});
+
+test('rules -> blocks keeps their order: press B, hold C, press D on one key stay B, C, D', () => {
+  const maps = [{ key: 'X', rules: [{ when: 'press', do: { key: 'B' } }, { when: 'hold', ms: 1000, do: { key: 'C' } }, { when: 'press', do: { key: 'D' } }] }];
+  assert.deepStrictEqual(B.compile(B.decompile(maps, MODES), { modes: MODES }).batch().maps, maps);
+  const cond = [{ key: 'X', rules: [{ when: 'press', if: { held: ['LShift'] }, do: { key: 'B' } }, { when: 'press', do: { key: 'C' } },
+    { when: 'press', if: { held: ['LShift'] }, do: { key: 'D' } }] }];
+  assert.deepStrictEqual(B.compile(B.decompile(cond, MODES), { modes: MODES }).batch().maps, cond, 'condition groups keep the order too');
+});
+
+test('modes 4..32 (key action engine 6): a rule in mode 5 keeps mode 5; older engines are told to update; 33 does not exist', () => {
+  const modes = [...MODES, { id: 5, name: 'Five' }];
+  const maps = [{ key: 'Q', rules: [{ when: 'press', if: { mode: 'Five' }, do: { key: 'W' } }, { when: 'press', do: { mode: 'Five', action: 'toggle' } }] }];
+  const back = B.compile(B.decompile(maps, modes), { modes, engine: 6 });
+  assert.deepStrictEqual(back.warnings, {});
+  assert.deepStrictEqual(back.batch().maps, maps, 'mode 5 round trips (not moved to mode 1)');
+  const old = B.compile(B.decompile(maps, modes), { modes, engine: 5 });
+  assert.ok(Object.values(old.warnings).flat().some((w) => /engine 6/.test(w)), 'engine 5: needs a newer firmware');
+  const blk33 = K.newBlock({ key: 'Q', when: 'press', modes: [33], do: { key: 'W' } });
+  assert.ok(K.check([blk33], modes, { engine: 6 }).some((p) => /Mode 33 doesn't exist/.test(p.msg)));
+});
+
+test('the blocks layout size limit is in bytes: 25,000 euro signs (75 KB) are refused', () => {
+  const BL = require('../src/features/key-actions/blocks-layout');
+  const ws = { blocks: { languageVersion: 0, blocks: [blk('kb_type_text', { TEXT: '€'.repeat(25000) }, { x: 0, y: 0 })] } };
+  assert.throws(() => BL.encode(ws, { maps: [], modes: MODES }), /too big to keep \(75\d{3} B/);
 });

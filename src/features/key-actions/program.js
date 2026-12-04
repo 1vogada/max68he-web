@@ -14,7 +14,7 @@ const RT = require('../../vm/rule-table');
 const TR = require('../../vm/rule-tree');
 const PP = require('../../vm/program-parts');
 
-const { parseSpec, fromRecord, usesFlash } = require('./spec');
+const { parseSpec, fromRecord, usesFlash, walkerOnly } = require('./spec');
 const M = require('./modes');
 const BL = require('./blocks-layout');
 const ST = require('./setup-text');
@@ -25,6 +25,7 @@ const MODES = 32;
 const NOT_IN_TABLE = 'this keyboard runs key action maps as its on-keyboard program (firmware without the native key action engine), '
   + 'and its firmware\'s rule table has no glide or axis-from-depth output (update the firmware); use mouse keys / a gamepad axis rule, or a kbcode script';
 const isGlideAxis = (x) => x.trigger !== P.KA.ARG && (x.output === RT.O.GLIDE || x.output === RT.O.AXIS_DEPTH);
+const NO_EXTRAS = 'a mode start / end trigger, a depth test or a glide curve needs a newer open firmware on the keyboard: flash the latest build';
 // kbcode check without the keyboard (for the stored text's own rules), with the keyboard's mode names
 const checkFree = (code, boardModes) => require('../../kbcode').check(code, { keyboard: null, boardModes });
 const rgbOf = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
@@ -71,7 +72,7 @@ module.exports = {
     const c = cur ?? await this._progRead();
     return { entries: RT.MAX_KEYS, maxRules: RT.MAX_RULES, used: c.maps.length, recordBytes: 0, engine: P.KA.TEXT_ENGINE, conditions: 0,
       modes: MODES, activeModes: c.active, bank: P.KA.BANK, maxParts: 1, pool: { bytes: c.st.progMax, used: c.st.length }, imageBytes: 0,
-      inProgram: true, program: { bytes: c.st.length, max: c.st.progMax, keys: c.maps.length, rules: c.maps.reduce((n, m) => n + m.rules.length, 0) } };
+      inProgram: true, walkerExtras: Boolean(c.st.walkerExtras), program: { bytes: c.st.length, max: c.st.progMax, keys: c.maps.length, rules: c.maps.reduce((n, m) => n + m.rules.length, 0) } };
   },
 
   // [{ id, name, active, flash? }] x 32, flash in the engine's shape { enter, enterColor, leave, leaveColor }
@@ -238,6 +239,7 @@ module.exports = {
       const w = { ...wire, slot: slots[i], rules: wire.rules };
       if (!w.rules.length) return null;
       if (!cur.st.ruleOutputs && w.rules.some(isGlideAxis)) throw err(`${at(i)}${keyName(slots[i]) ?? `slot ${slots[i]}`}: glide / axis from depth: ${NOT_IN_TABLE}`);
+      if (!cur.st.walkerExtras && w.rules.some(walkerOnly)) throw err(`${at(i)}${keyName(slots[i]) ?? `slot ${slots[i]}`}: ${NO_EXTRAS}`);
       return fromRecord(w, keyName(slots[i]) ?? undefined, { modeName: (id) => modesNext.find((m) => m.id === id)?.name ?? '', keyName: (s) => keyName(s) ?? undefined });
     });
     const touched = new Set(all);

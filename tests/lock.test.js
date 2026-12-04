@@ -67,6 +67,38 @@ test('a live holder that started when the lock says still holds it', () => {
   assert.throws(() => lock.acquire(), /in use by the web UI/);
 });
 
+test('no start time to compare and the pid now runs another program: stale and replaced', () => {
+  const other = process.platform === 'win32'
+    ? cp.spawn('ping.exe', ['-n', '30', '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
+    : cp.spawn('sleep', ['30'], { stdio: 'ignore' });
+  try {
+    write({ pid: other.pid, owner: 'the web UI' });   // no start time: only the program's name can tell
+    lock.acquire();
+    assert.strictEqual(ownerPid(), process.pid);
+  } finally { other.kill(); }
+});
+
+test('Ctrl+C / Ctrl+Break / a closed window in a program without its own handler gives the lock back', () => {
+  for (const sig of ['SIGINT', 'SIGTERM', process.platform === 'win32' ? 'SIGBREAK' : 'SIGHUP']) {
+    const r = cp.spawnSync(process.execPath, ['-e',
+      `const l = require(${JSON.stringify(path.resolve(__dirname, '../src/lock'))}); l.acquire();
+       setTimeout(() => process.emit(${JSON.stringify(sig)}), 10); setTimeout(() => {}, 5000);`],
+    { env: { ...process.env, MAX68HE_LOCK_FILE: FILE }, encoding: 'utf8', timeout: 10000 });
+    assert.ok(r.status >= 128, `${sig}: exit ${r.status} ${r.stderr}`);
+    assert.ok(!fs.existsSync(FILE), `${sig}: the lock is gone`);
+  }
+});
+
+test('a program with its own SIGINT handler keeps the lock until it exits', () => {
+  const r = cp.spawnSync(process.execPath, ['-e',
+    `const fs = require('fs'); const l = require(${JSON.stringify(path.resolve(__dirname, '../src/lock'))}); l.acquire();
+     process.on('SIGINT', () => { console.log(fs.existsSync(process.env.MAX68HE_LOCK_FILE)); process.exit(0); });
+     setTimeout(() => process.emit('SIGINT'), 10); setTimeout(() => {}, 5000);`],
+  { env: { ...process.env, MAX68HE_LOCK_FILE: FILE }, encoding: 'utf8', timeout: 10000 });
+  assert.strictEqual(r.stdout.trim(), 'true', 'still held while its own handler runs');
+  assert.ok(!fs.existsSync(FILE), 'and gone after it exits');
+});
+
 test('a reused pid (alive, but started at another time) is stale and replaced', () => {
   write({ pid: process.ppid, started: Date.now() - 86400000, owner: 'the web UI' });   // "a day ago"
   lock.acquire();

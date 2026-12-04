@@ -43,6 +43,7 @@ function drop() {
 const travelClients = new Set();
 const analogClients = new Set();
 let travelStop = null;
+let typingLearn = null;             // learn as you type (typing-learn-routes.js): reads the same stream
 let analogTimer = null;
 
 // Before a flash: ends the streams and closes the keyboard, so the flasher has it alone.
@@ -91,6 +92,7 @@ async function ensureTravel() {
   const k = await keyboard();
   travelStop = await k.startTravel((t) => {
     engine.update(t.slot, t.mm);
+    typingLearn?.update(t.slot, t.mm);
     const line = `data: ${JSON.stringify(t)}
 
 `;
@@ -99,7 +101,7 @@ async function ensureTravel() {
 }
 
 async function maybeStopTravel() {
-  if (travelClients.size || analogClients.size || !travelStop) return;
+  if (travelClients.size || analogClients.size || typingLearn?.on || !travelStop) return;
   const stop = travelStop;
   travelStop = null;
   await stop().catch((e) => { if (isDeviceError(e)) return drop(); });
@@ -253,21 +255,29 @@ const ROUTES = {
     const k = await keyboard();
     return { board: k.info.custom ? await k.getBoardGamepad() : null };
   },
+  // Only the fields sent change (controller mode on / off, USB mode, keys stop typing, mouse speed): the
+  // keyboard's own curve, response and bindings stay as they are. { mapping: 'analog' } (the Gamepad page's
+  // "On the keyboard" Save) also writes the Analog page's mapping and response (config/analog.json) to it.
   'POST /api/gamepad/board/set': async (body) => {
     const k = await keyboard();
     if (!k.info.custom) throw httpError(400, 'needs the open firmware');
-    // only the USB mode: change just that, never the page's curve / bindings with it
-    if (body.output !== undefined && Object.keys(body).every((x) => x === 'output')) {
-      try { return { board: await k.setBoardGamepad({ output: String(body.output) }) }; } catch (e) { throw httpError(400, e.message); }
-    }
-    const cur = await k.getBoardGamepad();
-    const want = { ...cur, ...(body.enabled !== undefined && { enabled: Boolean(body.enabled) }),
+    const want = { ...(body.enabled !== undefined && { enabled: Boolean(body.enabled) }),
       ...(body.keysStopTyping !== undefined && { keysStopTyping: Boolean(body.keysStopTyping) }),
-      ...(body.mouseSpeed !== undefined && { mouseSpeed: intIn(body.mouseSpeed, 20, 5100, 'mouseSpeed') }) };
+      ...(body.mouseSpeed !== undefined && { mouseSpeed: intIn(body.mouseSpeed, 20, 5100, 'mouseSpeed') }),
+      ...(body.output !== undefined && { output: String(body.output) }) };
+    if (body.mapping !== undefined && body.mapping !== 'analog') throw httpError(400, 'mapping is "analog" (the Gamepad page\'s mapping) or left out');
+    if (!body.mapping && !Object.keys(want).length) {
+      throw httpError(400, 'nothing to change: send enabled, keysStopTyping, output or mouseSpeed');
+    }
     try {
-      return { board: await k.setBoardGamepad({ ...boardGamepadFromEngine(want), ...(body.output !== undefined && { output: String(body.output) }) }) };
+      if (body.mapping === 'analog') {
+        const cur = await k.getBoardGamepad();
+        return { board: await k.setBoardGamepad({ ...boardGamepadFromEngine({ ...cur, ...want }),
+          ...(want.output !== undefined && { output: want.output }) }) };
+      }
+      return { board: await k.setBoardGamepad(want) };
     } catch (e) {
-      throw httpError(400, e.message);
+      throw httpError(e.status ?? 400, e.message);
     }
   },
   'GET /api/state': () => state(),
@@ -281,6 +291,9 @@ const myProfiles = profileRoutes({ keyboard, conn, drop, isDeviceError, isFlashi
 Object.assign(ROUTES, myProfiles.routes);
 Object.assign(ROUTES, require('./key-blocks-routes').keyBlocksRoutes({ httpError, keyboard }));   // /api/key-blocks: the Blocks workspace (with the program on the keyboard; config/key-blocks.json as cache)
 Object.assign(ROUTES, require('./kbcode-routes').kbcodeRoutes({ keyboard, httpError }));   // /api/kbcode/check|apply|docs (docs/KBCODE.md)
+typingLearn = require('./typing-learn-routes').typingLearnRoutes({ keyboard, httpError, ensureTravel, maybeStopTravel,
+  isFlashing: () => flashing });
+Object.assign(ROUTES, typingLearn.routes);   // /api/learn/typing: learn as you type (minitype, Switches > Learn)
 Object.assign(ROUTES, require('./fw-builder-routes').fwBuilderRoutes());   // /api/firmware/features|size|build (src/fw-builder.js)
 Object.assign(ROUTES, require('./assistant-routes').assistantRoutes({ conn, mcpHost: { profilesChanged: () => myProfiles.sync(),
   selectKeyboard: (key) => ROUTES['POST /api/keyboard']({ key }), selectedKeyboard: () => conn.current?.model?.key ?? selected ?? null } }));   // /api/assistant: the Assistant page, Settings > AI assistant
@@ -385,6 +398,7 @@ const server = http.createServer((req, res) => handle(req, res).catch((e) => {
 
 if (require.main === module) {
   server.listen(PORT, '127.0.0.1', () => console.log(`max68he web UI: http://127.0.0.1:${PORT}`));
+  typingLearn.start();   // learn as you type: its stream and apply timers
   myProfiles.sync();                            // app-linked profiles, when switched on
   // A stray error is logged instead of ending the server; during a flash it also goes
   // into the flash log so the page shows it.

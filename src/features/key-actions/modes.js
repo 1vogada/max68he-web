@@ -130,11 +130,21 @@ function keyRefs(v, what, w, ctx) {
 // rule.if -> { keys: [slot | name], notKeys?: [...] (only when used), on: [id | name], off: [...] }; self = the key's own slot / name
 function parseIf(c, where, ctx = LOOSE, self) {
   const w = `${where}.if`;
-  if (!isObj(c)) throw fail(w, 'if is { held?, notHeld?, mode?, notMode? }');
-  const bad = Object.keys(c).filter((k) => !['held', 'notHeld', 'mode', 'notMode'].includes(k));
+  if (!isObj(c)) throw fail(w, 'if is { held?, notHeld?, mode?, notMode?, deeper? | notDeeper? }');
+  const bad = Object.keys(c).filter((k) => !['held', 'notHeld', 'mode', 'notMode', 'deeper', 'notDeeper'].includes(k));
   if (bad.length) throw fail(w, `unknown field${bad.length > 1 ? 's' : ''} ${bad.map((b) => `"${b}"`).join(', ')}`);
-  if (c.held === undefined && c.notHeld === undefined && c.mode === undefined && c.notMode === undefined) {
-    throw fail(w, 'if needs held, notHeld, mode or notMode');
+  if (c.held === undefined && c.notHeld === undefined && c.mode === undefined && c.notMode === undefined && c.deeper === undefined && c.notDeeper === undefined) {
+    throw fail(w, 'if needs held, notHeld, mode, notMode, deeper or notDeeper');
+  }
+  // deeper / notDeeper { key, mm }: that key is (not) at least mm deep, live (the rule walker only): one a rule
+  if (c.deeper !== undefined && c.notDeeper !== undefined) throw fail(w, 'one depth test a rule: deeper or notDeeper');
+  let depth = null;
+  const dv = c.deeper ?? c.notDeeper;
+  if (dv !== undefined) {
+    if (!isObj(dv) || dv.key === undefined || typeof dv.mm !== 'number') throw fail(w, `${c.deeper !== undefined ? 'deeper' : 'notDeeper'} is { key, mm }`);
+    const mm10 = Math.round(dv.mm * 10);
+    if (!(mm10 >= 1 && mm10 <= 40)) throw fail(w, 'the depth is 0.1..4.0 mm');
+    depth = { slot: keyRefs([dv.key], 'deeper', w, ctx)[0], mm10, ...(c.notDeeper !== undefined && { not: true }) };
   }
   const keys = c.held === undefined ? [] : keyRefs(c.held, 'held', w, ctx);
   const notKeys = c.notHeld === undefined ? [] : keyRefs(c.notHeld, 'notHeld', w, ctx);
@@ -144,7 +154,7 @@ function parseIf(c, where, ctx = LOOSE, self) {
   const on = c.mode === undefined ? [] : modeRefs(c.mode, 'mode', w, ctx);
   const off = c.notMode === undefined ? [] : modeRefs(c.notMode, 'notMode', w, ctx);
   if (on.some((m) => off.some((x) => same(x, m)))) throw fail(w, 'a mode can not be in both mode and notMode (never true)');
-  return { keys, ...(notKeys.length && { notKeys }), on, off };
+  return { keys, ...(notKeys.length && { notKeys }), on, off, ...(depth && { depth }) };
 }
 
 const NOT = 0x80;   // entry key byte bit 7: the key must not be held (engine 5)
@@ -153,6 +163,7 @@ const resolved = (need) => [...need.keys, ...(need.notKeys ?? [])].every(Number.
 // (every engine), else 12 ([k0, k1, k2, byte 3, on u32, off u32], modes 4..32: engine 6)
 function condEntry(need) {
   if (!resolved(need)) throw new Error('condition keys and modes are not resolved to slots and ids');
+  if (need.depth) throw Object.assign(new Error('a depth test (deeper / notDeeper) runs only on firmware that keeps the maps in its program (the rule walker)'), { status: 400 });
   const mask = (ids) => ids.reduce((m, id) => (m | (1 << (id - 1))) >>> 0, 0);
   const on = mask(need.on), off = mask(need.off);
   const keys = [...need.keys, ...(need.notKeys ?? []).map((s) => s | NOT), 0xff, 0xff, 0xff].slice(0, 3);
@@ -207,7 +218,8 @@ function ifJson(need, ctx = {}) {
   const one = (list) => (list.length === 1 ? list[0] : list);
   return { ...(need.keys.length && { held: need.keys.map(key) }), ...(need.notKeys?.length && { notHeld: need.notKeys.map(key) }),
     ...(need.on.length && { mode: one(need.on.map(mode)) }),
-    ...(need.off.length && { notMode: one(need.off.map(mode)) }) };
+    ...(need.off.length && { notMode: one(need.off.map(mode)) }),
+    ...(need.depth && { [need.depth.not ? 'notDeeper' : 'deeper']: { key: key(need.depth.slot), mm: need.depth.mm10 / 10 } }) };
 }
 
 // ---- outputs ------------------------------------------------------------------------------
@@ -363,6 +375,8 @@ function ifText(c) {
   if (c.mode !== undefined) parts.push(`in ${andList(list(c.mode).map(modeText))}`);
   if (c.notMode !== undefined) parts.push(`not in ${andList(list(c.notMode).map(modeText))}`);
   if (not && !c.held?.length) parts.push(`while ${not}`);
+  const dv = c.deeper ?? c.notDeeper;
+  if (dv) parts.push(`while ${keyText(dv.key)} is ${c.notDeeper ? 'not ' : ''}past ${mm2(dv.mm)} mm`);
   return parts.join(', ');
 }
 
@@ -375,6 +389,8 @@ function triggerText(r, mode) {
     case 'hold': return `${w ? 'while held' : 'hold'} ${secs(r.ms)}`;
     case 'tap': return `quick tap (let go within ${secs(r.ms)})`;
     case 'release': return 'let go';
+    case 'modeStart': return `when ${modeText(r.of)} starts`;
+    case 'modeEnd': return `when ${modeText(r.of)} ends`;
     default: return String(r.when);
   }
 }

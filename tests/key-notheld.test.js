@@ -112,7 +112,7 @@ test('Blocks: <[key] not held> and not <[key] held> compile to notHeld; decompil
   const old = B.compile(ws(blk('kb_not_held', { KEY: 'Fn' })), { modes: MODES, engine: 4 });
   assert.match(Object.values(old.warnings).flat().join('\n'), /key action engine 5/);
   const both = B.compile(ws(blk('kb_and', {}, { inputs: { A: { block: blk('kb_held', { KEY: 'Fn' }) }, B: { block: blk('kb_not_held', { KEY: 'Fn' }) } } })), { modes: MODES });
-  assert.match(Object.values(both.warnings).flat().join('\n'), /held and not held at once/);
+  assert.match(Object.values(both.warnings).flat().join('\n'), /never true/);
   const dec = JSON.stringify(B.decompile([{ key: 'Esc', rules: [{ when: 'press', if: { mode: 'Tilde', notHeld: ['Fn'] }, do: { key: 'Esc' } }] }], MODES));
   assert.match(dec, /"type":"kb_not_held","id":"[^"]+","fields":\{"KEY":"Fn"\}/);
 });

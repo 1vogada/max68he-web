@@ -5,7 +5,7 @@
 const { ONE, glideShape, glidePos, gpLevel } = require('./curve');
 const f32 = Math.fround;
 
-const T = { DOWN: 1, UP: 2, HOLD: 3, TAP: 4, PRESS: 5, RELEASE: 6 };
+const T = { DOWN: 1, UP: 2, HOLD: 3, TAP: 4, PRESS: 5, RELEASE: 6, MODE: 7 };
 const M = { PRESS: 1, RELEASE: 2, TAP: 3, TOGGLE: 4, WHILE: 5 };
 const O = { KEY: 1, GP_BUTTON: 2, GP_AXIS: 3, AXIS_DEPTH: 4, MOUSE_BUTTON: 5, MOUSE_MOVE: 6, GLIDE: 7, WHEEL: 8, MOUSE_KEYS: 9, MODE: 10, FLASH: 11, TEXT: 12 };
 const RS = { DOWN: 1, CLAIM: 2, WU1: 4, WU2: 8, ASKED: 16, LIVE: 32 };
@@ -24,7 +24,8 @@ function rdec(t, q) {
   const b0 = t[q++];
   const r = { trig: b0 & 7, mode: (b0 >> 3) & 7, tval: 0, nk: 0, nm: 0, keys: q, mt: q };
   if (b0 & 0x80) { let v = 0, sh = 0, x; do { x = t[q++]; v |= (x & 0x7f) << sh; sh += 7; } while (x & 0x80); r.tval = v & 0xffff; }
-  if (b0 & 0x40) { const c = t[q++]; r.nk = c & 3; r.nm = (c >> 2) & 7; r.keys = q; q += r.nk; r.mt = q; q += r.nm; }
+  r.dp = -1;
+  if (b0 & 0x40) { const c = t[q++]; r.nk = c & 3; r.nm = (c >> 2) & 7; r.keys = q; q += r.nk; r.mt = q; q += r.nm; if (c & 0x20) { r.dp = q; q += 2; } }
   r.out = t[q] & 15; r.arg = t[q] >> 4; q++;
   r.p = q;
   return { r, next: q + payLen(r.out, r.arg) };
@@ -35,7 +36,7 @@ const mkpAt = (t, i) => { let m = 1; while (i--) m += mkpLen(t, m); return m; };
 class Walker {
   constructor(vm, table) {
     this.vm = vm; this.t = table;
-    this.rk = []; this.profile = 0xff; this.seen = vm.modes >>> 0; this.mkLast = 0;
+    this.rk = []; this.profile = 0xff; this.seen = vm.modes >>> 0; this.mt = vm.modes >>> 0; this.mkLast = 0;
     this.mkT0 = [0, 0]; this.mkOff = [0, 0]; this.mkKeep = [0, 0]; this.hFired = 0; this.mfOn = 0; this.mfOff = 0;
     let q = mkpAt(table, table[0]);
     while (q < table.length && this.rk.length < RKEYS) {
@@ -65,11 +66,13 @@ class Walker {
     this.acc = [0, 0, 0]; this.mkGrp = 0; this.mom = 0; this.momPrev = 0; this.asked = 0;
     this.gl = [];
   }
-  // glides (keyact.c start_glide / glide_tick): dx, dy x 4 px over time x 10 ms, sine
-  startGlide(p, now) {
+  // glides (keyact.c start_glide / glide_tick): dx, dy x 4 px over time x 10 ms, the rule's curve (arg - 1, 0 = sine)
+  // at its default power (ease 2, expo 5)
+  startGlide(p, arg, now) {
     const t = this.t, vm = this.vm;
     if (this.gl.length >= GLIDES) { const o = this.gl.shift(); vm.mdx += o.dx - o.sx; vm.mdy += o.dy - o.sy; }
-    this.gl.push({ dx: i8(t[p]) * 4, dy: i8(t[p + 1]) * 4, dur: t[p + 2] * 10, sx: 0, sy: 0, start: now });
+    const curve = arg ? arg - 1 : 4, param = curve >= 1 && curve <= 3 ? 200 : curve === 5 ? 500 : 0;
+    this.gl.push({ dx: i8(t[p]) * 4, dy: i8(t[p + 1]) * 4, dur: t[p + 2] * 10, sx: 0, sy: 0, start: now, curve, param });
     this.glNew = 1;
   }
   glideTick(now) {
@@ -78,7 +81,7 @@ class Walker {
     const vm = this.vm;
     for (let i = 0; i < this.gl.length;) {
       const g = this.gl[i], el = (now - g.start) | 0, tt = el > 0 ? el : 0;
-      const [x, y] = glidePos(g.dx, g.dy, g.dur, 4, 0, null, tt);   // sine
+      const [x, y] = glidePos(g.dx, g.dy, g.dur, g.curve, g.param, null, tt);
       vm.mdx += x - g.sx; g.sx = x;
       vm.mdy += y - g.sy; g.sy = y;
       if (tt >= g.dur) this.gl.splice(i, 1); else i++;
@@ -111,9 +114,24 @@ class Walker {
       const m = t[r.mt + i];
       if (((vm.modes >>> (m & 31)) & 1) === ((m >> 5) & 1)) return false;
     }
+    if (r.dp >= 0) {   // the key at least that deep (live travel, counts)
+      const site = vm.siteOf(t[r.dp] & 0x7f), tv = this.trv && site >= 0 ? this.trv[site] : 0;
+      const deep = this.trv && site >= 0 && tv >= this.counts(t[r.dp + 1] * 10) ? 1 : 0;
+      if (deep === (t[r.dp] >> 7)) return false;
+    }
     return true;
   }
-  claimNow(k, down) { return k.rules.some((r) => this.condOk(r, down)); }
+  claimNow(k, down) { return k.rules.some((r) => r.trig !== T.MODE && this.condOk(r, down)); }
+  // MODE rules of the modes in ch that started (value bit6 0) or ended (bit6 1): fire once, as a key all the way up
+  modeTrig(ch, down, now) {
+    const modes = this.vm.modes >>> 0;
+    for (const k of this.rk) {
+      k.rules.forEach((r, j) => {
+        const m = (r.tval & 0x3f) - 1;
+        if (r.trig === T.MODE && ((ch >>> m) & 1) && ((modes >>> m) & 1) !== ((r.tval >> 6) & 1) && this.condOk(r, down)) this.fire(k, j, r, true, now);
+      });
+    }
+  }
   outId(r) {
     const t = this.t, p = r.p, id = (r.out === O.AXIS_DEPTH ? O.GP_AXIS : r.out) * 0x1000000;   // one axis kind
     switch (r.out) {
@@ -130,7 +148,7 @@ class Walker {
     case O.WHEEL: vm.mwh += i8(t[p]); return;
     case O.FLASH: vm.rq.flash = r.arg; vm.rq.flashRgb = ((t[p] << 16) | (t[p + 1] << 8) | t[p + 2]) || 0x00ff00; return;
     case O.TEXT: vm.rq.text = t[p]; return;
-    case O.GLIDE: this.startGlide(p, now); return;
+    case O.GLIDE: this.startGlide(p, r.arg, now); return;
     case O.MODE: {
       const m = t[p] ? (1 << (t[p] - 1)) >>> 0 : 0xffffffff;
       if (r.arg === 1) vm.rq.on = (vm.rq.on | m) >>> 0; else if (r.arg === 2) vm.rq.off = (vm.rq.off | m) >>> 0; else vm.rq.tog = (vm.rq.tog ^ m) >>> 0;
@@ -300,11 +318,13 @@ class Walker {
   pass(travel, down, now, blocked) {
     const vm = this.vm;
     this.keys = []; this.mods = 0; this.btn = 0; this.gpAny = 0; this.mom = 0; this.asked = 0;
+    this.trv = travel;
     this.gp = { buttons: 0, dpad: 0, half: new Array(8).fill(0), trig: [0, 0] };
     if (blocked || vm.ctx.profile !== this.profile) {
       this.release(); this.profile = vm.ctx.profile;
-      if (blocked) { this.hatch(down, now); return; }
+      if (blocked) { this.mt = vm.modes >>> 0; this.hatch(down, now); return; }
     }
+    if ((vm.modes >>> 0) !== this.mt) { const ch = ((vm.modes >>> 0) ^ this.mt) >>> 0; this.mt = vm.modes >>> 0; this.modeTrig(ch, down, now); }
     if ((vm.modes >>> 0) !== (this.seen >>> 0)) { this.modeRelease((vm.modes ^ this.seen) >>> 0); this.seen = vm.modes >>> 0; }
     const dt = (now - this.mkLast) >>> 0;
     this.mkDt = dt > 50 ? 50 : dt;

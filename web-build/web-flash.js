@@ -43,6 +43,17 @@ function panel() {
     </div>
     <p class="muted small" id="wf-licence" hidden>The listed builds come with their licences:
       <a href="firmware/LICENSE-firmware.txt" target="_blank" rel="noopener">LICENSE-firmware.txt</a>.</p>
+    <details class="small wf-help">
+      <summary>If a flash fails</summary>
+      <ol>
+        <li><b>Don't unplug the keyboard.</b> A failed write leaves it in its updater (it shows up as "3151:502A"), which is never written itself, so it can always take a new flash.</li>
+        <li>Choose the same image again and click <b>Finish the flash</b> (if the button still says Flash, click <b>Keyboard stuck in updater mode?</b> first and pick "3151:502A").</li>
+        <li>If the browser lost the keyboard, reload this page, click <b>Keyboard stuck in updater mode?</b>, pick it, then flash.</li>
+        <li>If the keyboard keeps restarting: after 4 quick restarts it starts in safe mode (default settings), so you can flash again.
+          The desktop app (Update firmware) can flash too, and it is the way back to the stock firmware.</li>
+      </ol>
+      <p>Your key maps are backed up in this browser before the flash and put back after it; switches, lighting, calibration and the program on the keyboard stay on the keyboard.</p>
+    </details>
     <p class="muted small">Going back to the stock firmware needs the desktop app (the vendor's download server does not allow web pages).</p>
     <pre class="flash-log" id="wf-log" hidden></pre>`;
   return p;
@@ -159,8 +170,12 @@ function outcome(e, keyMaps) {
 async function flash() {
   if (!image || running) return;
   const recover = updater().bootPresent();
-  if (!confirm(recover ? `Finish the flash with "${image.name}"?\n\nThe keyboard is in updater mode, so its model can't be checked first: make sure this image is for the MAX68HE.`
-    : `Flash "${image.name}"?\n\nThe keyboard restarts into its updater, gets written and restarts again. Your browser may ask you to pick the updater: it is a separate USB device. Keep the cable in and this tab in front until it says done.`)) return;
+  // an in-page dialog, not confirm(): embedded browsers answer confirm() No without asking
+  const ask = window.App?.ui?.ask ?? (async (m) => window.confirm(m));
+  if (!await ask(recover ? `Finish the flash with "${image.name}"?\n\nThe keyboard is in updater mode, so its model can't be checked first: make sure this image is for the MAX68HE.`
+    : `Flash "${image.name}"?\n\nThe keyboard restarts into its updater, gets written and restarts again. Your browser may ask you to pick the updater: it is a separate USB device. Keep the cable in and this tab in front until it says done.`,
+  { ok: recover ? 'Finish the flash' : 'Flash' })) return;
+  if (running) return;
   running = true;
   refresh();
   $('#wf-log').textContent = '';
@@ -237,9 +252,9 @@ function mount() {
   $('#wf-find').onclick = async () => {
     try {
       await hid.request(undefined, hid.UPDATER_FILTERS);
-    } catch (e) { if (e.name !== 'NotFoundError') alert(e.message); }
+    } catch (e) { if (e.name !== 'NotFoundError') say(e.message); }
     refresh();
-    if (!updater().bootPresent()) alert('No updater found. A keyboard stuck in updater mode shows up as "3151:502A" in the list; if the list is empty, the keyboard is not in updater mode.');
+    if (!updater().bootPresent()) say('No updater found. A keyboard stuck in updater mode shows up as "3151:502A" in the list; if the list is empty, the keyboard is not in updater mode.');
   };
   hid.onChange(() => { if (!running) refresh(); });
   window.addEventListener('pagechange', (e) => { if (e.detail === 'updates' && !running) refresh(); });

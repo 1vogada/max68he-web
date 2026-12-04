@@ -8,6 +8,9 @@
 //   { axis, from, to } | { mouse } | { move: [dx, dy] } | { glide: [dx, dy], ms } | { wheel } }
 (() => {
   const TRIGGERS = ['down', 'up', 'hold', 'tap', 'press', 'release'];         // wire = index + 1
+  // a mode starting / ending (wire trigger 7, value = mode | 0x40 when it ends): the rule walker only
+  // (firmware without the native engine, STATUS walkerExtras); { when: 'modeStart' | 'modeEnd', of: mode }
+  const MODE_TRIGGER = 7, MODE_WHEN = { modeStart: 0, modeEnd: 0x40 };
   const MODES = ['press', 'release', 'tap', 'toggle', 'while'];               // wire = index + 1
   const OUTPUTS = ['key', 'gamepad', 'axis', 'axisDepth', 'mouse', 'move', 'glide', 'wheel'];   // wire = index + 1
   // gamepad.h targets: GP_LX_NEG..GP_RT = 1..10 (axes), GP_A..GP_RIGHT = 11..24 (buttons)
@@ -15,7 +18,7 @@
   const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'Back', 'Start', 'LS', 'RS', 'Up', 'Down', 'Left', 'Right'];
   const MOUSE_BITS = { L: 1, R: 2, M: 4 };
   const ONCE = ['move', 'glide', 'wheel'];                                    // happen once: modes tap / press only
-  const DEFAULT_MODE = { down: 'while', up: 'tap', hold: 'press', tap: 'tap', press: 'press', release: 'tap' };
+  const DEFAULT_MODE = { down: 'while', up: 'tap', hold: 'press', tap: 'tap', press: 'press', release: 'tap', modeStart: 'tap', modeEnd: 'tap' };
   const DEFAULTS = { pressMm: 0.3, gapMm: 0.1 };
 
   const AXIS_TEXT = {
@@ -43,7 +46,7 @@
 
   // modes the firmware takes for a trigger and an output
   function allowedModes(when, kind) {
-    return MODES.filter((m) => !(m === 'while' && ['up', 'tap', 'release'].includes(when))
+    return MODES.filter((m) => !(m === 'while' && ['up', 'tap', 'release', 'modeStart', 'modeEnd'].includes(when))
       && !(kind === 'axisDepth' && !['press', 'while', 'toggle'].includes(m))
       && !(ONCE.includes(kind) && !['tap', 'press'].includes(m)));
   }
@@ -72,7 +75,7 @@
       }
       case 'glide': {
         const [dx, dy] = d.glide;
-        return `glides the mouse ${[dx && px(dx, 'right', 'left'), dy && px(dy, 'down', 'up')].filter(Boolean).join(' and ') || 'nowhere'} over ${time(d.ms)}`;
+        return `glides the mouse ${[dx && px(dx, 'right', 'left'), dy && px(dy, 'down', 'up')].filter(Boolean).join(' and ') || 'nowhere'} over ${time(d.ms)}${d.curve && d.curve !== 'sine' ? ` (${d.curve})` : ''}`;
       }
       case 'wheel': return `scrolls ${Math.abs(d.wheel)} notch${Math.abs(d.wheel) === 1 ? '' : 'es'} ${d.wheel > 0 ? 'up' : 'down'}`;
       default: return 'nothing';
@@ -87,6 +90,8 @@
       case 'hold': return `Held ${time(r.ms)}`;
       case 'tap': return `Quick tap (let go within ${time(r.ms)})`;
       case 'release': return 'Let go';
+      case 'modeStart': return `When mode ${r.of} starts`;
+      case 'modeEnd': return `When mode ${r.of} ends`;
       default: return String(r.when);
     }
   }
@@ -196,7 +201,7 @@
   }
 
   const api = {
-    TRIGGERS, MODES, OUTPUTS, AXES, BUTTONS, MOUSE_BITS, ONCE, DEFAULT_MODE, DEFAULTS, AXIS_TEXT, BUTTON_TEXT,
+    TRIGGERS, MODE_TRIGGER, MODE_WHEN, MODES, OUTPUTS, AXES, BUTTONS, MOUSE_BITS, ONCE, DEFAULT_MODE, DEFAULTS, AXIS_TEXT, BUTTON_TEXT,
     QUESTIONS, TEMPLATES, BOTTOM_FROM,
     outputKind, defaultMode, allowedModes, outputText, whenText, actionText, ruleText, summary, mm, time,
     blankAnswers, templateAnswers, answersToSpec, specToAnswers,

@@ -2,6 +2,7 @@
 // A page registers once: App.page({ id, group, label, icon, title, hint, board, files, ... }).
 //   parent: the page is a tab of that page (one nav entry, a tab row on top); tab: its tab label
 //   after: nav position (after that page); group: nav heading (default: the group of `after`)
+//   blurb: one line for the Home map and search (nav entries)
 //   files: scripts / stylesheets loaded the first time the page opens (lazy), in order
 //   needs: other pages loaded first (their markup and code), e.g. the Key wizard needs the Gamepad page
 //   aliases: old ids that open this page (App.goto('old') keeps working after a merge)
@@ -22,7 +23,7 @@
       if (e.parent) e.group = pages.get(e.parent).group;
       else {
         const ref = e.after && top(e.after);
-        if (!e.group) e.group = ref ? pages.get(ref).group : 'More';
+        if (e.group === undefined || e.group === null) e.group = ref ? pages.get(ref).group : 'More';   // '' = no heading
         const at = ref ? tops.indexOf(ref) + 1 : -1;
         if (at > 0) tops.splice(at, 0, e.id); else tops.push(e.id);
       }
@@ -92,7 +93,39 @@
       return groups;
     }
 
-    return { add, alias, resolve, get, top, tabs, title, plan, nav, has: (id) => resolve(id) !== null,
+    // where a page sits, as the user sees it: 'Switches › Rapid trigger' (a nav entry with tabs names its first tab too)
+    function path(id) {
+      const e = get(id);
+      if (!e) return id;
+      const t = pages.get(top(id));
+      return tabs(id).length ? `${t.label} › ${e.tab}` : t.label;
+    }
+    // Find a page or tab by what the user types (the sidebar search): every word must match its label, tab,
+    // title, nav entry, aliases, blurb or hint; names score above hints. -> [{ id, path, hint }] best first
+    function search(query, limit = 8) {
+      const words = String(query ?? '').toLowerCase().split(/[^\p{L}\p{N}+-]+/u).filter(Boolean);
+      if (!words.length) return [];
+      const text = (v) => String((typeof v === 'function' ? '' : v) ?? '').toLowerCase();
+      const out = [];
+      for (const e of pages.values()) {
+        const t = pages.get(top(e.id));
+        const names = [e.label, e.tab, e.title, t.label, t.title, ...[...aliases].filter(([, to]) => to === e.id).map(([a]) => a.replace(/-/g, ' '))].map(text);
+        const more = [text(e.blurb), text(t.blurb), text(e.hint)];
+        let score = 0;
+        for (const w of words) {
+          const own = [text(e.tab), text(e.label)];
+          const s = own.some((n) => n.startsWith(w)) ? 40 : own.some((n) => n.includes(w)) ? 30
+            : names.some((n) => n.split(/\s+/).some((x) => x.startsWith(w))) ? 20 : names.some((n) => n.includes(w)) ? 12
+              : more.some((n) => n.includes(w)) ? 3 : 0;
+          if (!s) { score = 0; break; }
+          score += s;
+        }
+        if (score) out.push({ id: e.id, path: path(e.id), hint: typeof e.hint === 'function' ? '' : e.hint ?? '', score, order: out.length });
+      }
+      return out.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, limit).map(({ id, path: p, hint }) => ({ id, path: p, hint }));
+    }
+
+    return { add, alias, resolve, get, top, tabs, title, plan, nav, path, search, has: (id) => resolve(id) !== null,
       all: () => [...pages.values()], aliases: () => new Map(aliases) };
   }
 

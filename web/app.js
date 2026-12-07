@@ -230,6 +230,7 @@ function applyState(s) {
     fnLayers: (s.fnLayers ?? [[], [], []]).map((l) => new Map(l.map((x) => [x.slot, x.name]))) });
   // open-firmware pages stay clickable; the page itself says what it needs
   drawNav();
+  drawTabs();
   window.LAYOUT = window.LAYOUTS[s.info.model] ?? window.LAYOUTS.max68he;
   $('#model-name').textContent = s.info.modelName ?? 'MAX68HE';
   $('#board').textContent = `${s.info.model === 'x82he' ? '' : 'X68MAX · '}fw ${fwText()}${s.info.custom ? ' (open)' : ''}`;
@@ -271,13 +272,14 @@ function drawNav() {
   nav.textContent = '';
   const on = pages.top(st.view);
   for (const g of pages.nav()) {
-    nav.append(Object.assign(document.createElement('p'), { className: 'nav-group', textContent: g.group }));
+    if (g.group) nav.append(Object.assign(document.createElement('p'), { className: 'nav-group', textContent: g.group }));
     for (const e of g.pages) {
       const b = Object.assign(document.createElement('button'), { type: 'button' });
       b.innerHTML = '<span class="ico" aria-hidden="true"></span>';
       b.firstChild.textContent = e.icon;
       b.append(e.label);
       b.dataset.view = e.id;
+      if (e.blurb) b.title = e.blurb;
       b.classList.toggle('on', e.id === on);
       b.classList.toggle('needs-fw', Boolean(st.info && pageReason(e.id)));
       b.setAttribute('aria-current', e.id === on ? 'page' : 'false');
@@ -297,6 +299,9 @@ function drawTabs() {
   box.replaceChildren(...ids.map((id) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: pages.get(id).tab });
     b.dataset.goto = id;
+    const why = st.info && pageReason(id);   // a tab that needs the open firmware this keyboard lacks: dimmed, says why
+    b.classList.toggle('needs-fw', Boolean(why));
+    if (why) b.title = why;
     return b;
   }));
   $$('[data-goto]').forEach((x) => x.classList.toggle('on', x.dataset.goto === st.view));

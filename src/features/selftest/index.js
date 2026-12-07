@@ -3,7 +3,7 @@
 // nobody at the keyboard; never writes a setting. Remove with the firmware tool.
 // REST: POST /api/selftest/run (runs it, answers with the results), GET /api/selftest (the run in
 //   progress or the last one: { running, results, ... }).
-// MCP: run_self_test. Web: Firmware options -> Self-test tab (web/pages/selftest.js).
+// MCP: run_self_test. Web: Firmware -> Self-test tab (web/pages/selftest.js).
 const P = require('./protocol');
 const methods = require('./methods');
 const { runSelfTest } = require('./run');

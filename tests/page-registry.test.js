@@ -85,19 +85,16 @@ function realNav() {
   return r;
 }
 
-test('the 2026-10-29 regroup: nav groups by what the user wants to do', () => {
+test('the 2026-12-07 overhaul: Home, then one nav entry per job in three groups, the rest are tabs', () => {
   const nav = realNav().nav().map((g) => [g.group, g.pages.map((p) => p.id)]);
   assert.deepStrictEqual(nav, [
-    ['Start', ['quick', 'profiles']],
-    ['Switches & feel', ['actuation', 'travel']],
-    ['Keys & layers', ['keymap']],
-    ['Behaviour', ['wizard', 'advanced', 'texts']],
-    ['Lighting', ['lighting', 'paint', 'lightlayers']],   // + Layers (rgb-layers, 2026-10-29)
-    ['Gamepad & mouse', ['analog']],
-    ['Tools & stats', ['stats', 'gamepad-test', 'assistant']],
-    ['Firmware & features', ['fwopts', 'gallery', 'updates']],
-    ['Settings', ['settings']],
+    ['', ['quick']],                                                   // Home, no heading
+    ['Customise', ['actuation', 'keymap', 'advanced', 'texts', 'wizard', 'lighting', 'analog']],
+    ['Extras', ['stats', 'gamepad-test', 'assistant']],
+    ['Keyboard', ['profiles', 'updates', 'settings']],
   ]);
+  // every nav entry has a one-line blurb for the Home map and search
+  for (const g of realNav().nav()) for (const p of g.pages) assert.ok(p.blurb, `${p.id}: blurb`);
 });
 
 test('every page id from before the regroup still opens a page (App.goto(old id))', () => {
@@ -113,23 +110,30 @@ test('every page id from before the regroup still opens a page (App.goto(old id)
   // new names for the same pages
   for (const [alias, now] of Object.entries({ firmware: 'fwopts', update: 'updates', flash: 'updates', effects: 'lighting', remap: 'keymap',
     gamepad: 'analog', calib: 'calibration', reset: 'kb-reset' })) assert.strictEqual(r.resolve(alias), now, alias);
+  // ids of the 2026-10-29 nav that became tabs in the 2026-12-07 overhaul, and new names
+  for (const [id, top] of Object.entries({ travel: 'actuation', paint: 'lighting', lightlayers: 'lighting',
+    gallery: 'updates', features: 'updates', fwopts: 'updates', onboard: 'updates', selftest: 'updates' })) assert.strictEqual(r.top(id), top, id);
+  for (const [alias, now] of Object.entries({ home: 'quick', backup: 'profiles', restore: 'profiles', 'my-profiles': 'profiles',
+    'per-key': 'paint', 'custom-build': 'features', depth: 'travel', 'gamepad-tester': 'gamepad-test' })) assert.strictEqual(r.resolve(alias), now, alias);
 });
 
 test('split pages: tabs where a page was overloaded, the gallery holds the builder', () => {
   const r = realNav();
-  assert.deepStrictEqual(r.tabs('actuation'), ['actuation', 'rt', 'switch-types', 'learn', 'bounce', 'calibration']);
+  assert.deepStrictEqual(r.tabs('actuation'), ['actuation', 'rt', 'travel', 'switch-types', 'learn', 'bounce', 'calibration']);
   assert.deepStrictEqual(r.tabs('stats'), ['stats', 'speed']);
   assert.deepStrictEqual(r.tabs('settings'), ['settings', 'interface', 'ai-key', 'kb-reset']);
-  assert.deepStrictEqual(r.tabs('features'), ['gallery', 'features']);
+  assert.deepStrictEqual(r.tabs('features'), ['updates', 'gallery', 'features', 'fwopts', 'onboard', 'selftest']);
   assert.deepStrictEqual(r.tabs('texts'), ['texts', 'macros', 'sequences']);
+  assert.deepStrictEqual(r.tabs('paint'), ['lighting', 'paint', 'lightlayers']);
+  assert.deepStrictEqual(r.tabs('analog'), []);   // its own tab row (Setup, Configuration, Gamepad tester)
   // the views Settings' module draws all load it; General is a SchemaPage (no module)
   for (const id of ['calibration', 'speed', 'ai-key', 'kb-reset']) assert.ok(r.plan(id).files.includes('pages/settings.js'), id);
   assert.ok(!r.plan('settings').files.includes('pages/settings.js'), 'General draws itself from the schema');
-  // plugins land in Tools & stats (their after:)
+  // plugins land in Extras (their after:)
   r.add({ id: 'games', label: 'Games', after: 'stats' });
   r.add({ id: 'synth', label: 'Synth', after: 'assistant' });
-  assert.strictEqual(r.get('games').group, 'Tools & stats');
-  assert.strictEqual(r.get('synth').group, 'Tools & stats');
+  assert.strictEqual(r.get('games').group, 'Extras');
+  assert.strictEqual(r.get('synth').group, 'Extras');
 });
 
 test('schema pages: every block they show is in the driver schema and has its REST route', () => {
@@ -147,4 +151,24 @@ test('schema pages: every block they show is in the driver schema and has its RE
       if (!part.readOnly && !part.route && !b.rest) assert.ok(routes.has(`POST /api/settings/${part.block}`), `${p.id}: POST /api/settings/${part.block}`);
     }
   }
+});
+
+test('search: finds pages and tabs by name, old name or hint, names first; path says where they are', () => {
+  const r = realNav();
+  const first = (q) => r.search(q)[0]?.id;
+  assert.strictEqual(first('rapid'), 'rt');
+  assert.strictEqual(first('macro'), 'macros');
+  assert.strictEqual(first('flash'), 'updates');
+  assert.strictEqual(first('calib'), 'calibration');
+  assert.strictEqual(first('gamepad test'), 'gamepad-test');
+  assert.strictEqual(first('backup'), 'profiles');
+  assert.strictEqual(first('per-key'), 'paint');
+  assert.strictEqual(first('polling'), 'settings');            // only in the hint
+  assert.deepStrictEqual(r.search(''), []);
+  assert.deepStrictEqual(r.search('zzzz'), []);
+  assert.ok(r.search('a', 3).length <= 3);
+  assert.strictEqual(r.path('rt'), 'Switches › Rapid trigger');
+  assert.strictEqual(r.path('actuation'), 'Switches › Actuation point');
+  assert.strictEqual(r.path('assistant'), 'Assistant');
+  assert.strictEqual(r.path('gallery'), 'Firmware › Feature gallery');
 });

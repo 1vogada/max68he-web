@@ -39,6 +39,6 @@ test('inventory: MCP tools, routes and CLI commands come from the live registrie
   assert.ok(cli.lines.some((l) => l.startsWith('kbcode')), 'commands src/cli.js handles itself');
 
   const pages = section(out, 'pages');
-  for (const id of ['quick', 'actuation', 'wizard', 'gallery', 'settings']) assert.ok(pages.lines.some((l) => l.includes(` ${id} `)), `page ${id}`);
-  assert.ok(pages.lines.some((l) => /fwopts .*tabs: .*onboard/.test(l)), 'tabs from the real registry');
+  for (const id of ['quick', 'actuation', 'wizard', 'updates', 'settings']) assert.ok(pages.lines.some((l) => l.includes(` ${id} `)), `page ${id}`);
+  assert.ok(pages.lines.some((l) => /updates .*tabs: .*gallery.*onboard/.test(l)), 'tabs from the real registry');
 });

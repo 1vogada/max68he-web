@@ -25,10 +25,39 @@
 
 
   App.page.define('quick', class extends App.Page {
-    markup() { return '<section class="panel wide" id="quick-panel" data-views="quick"></section>'; }
-    bind() { this.$('#quick-panel').onclick = (e) => { const b = e.target.closest('[data-open]'); if (b) App.goto(b.dataset.open); }; }
-    state() { if (this.shown) this.draw(); }
-    show() { this.draw(); App.controllerMode.refresh(); }
+    markup() {
+      return '<section class="panel wide" id="quick-panel" data-views="quick"></section>'
+        + '<section class="panel wide" id="home-map" data-views="quick"></section>';
+    }
+    bind() {
+      const open = (e) => { const b = e.target.closest('[data-open]'); if (b) App.goto(b.dataset.open); };
+      this.$('#quick-panel').onclick = open;
+      this.$('#home-map').onclick = open;
+    }
+    state() { if (this.shown) { this.draw(); this.drawMap(); } }
+    show() { this.draw(); this.drawMap(); App.controllerMode.refresh(); }
+
+    // Everything on the keyboard, one tile per nav entry with its tabs: the app's map (from the page registry,
+    // so plugins and new pages show up by themselves)
+    drawMap() {
+      const reg = App.page.registry;
+      const first = (h) => (typeof h === 'string' ? h.split(/(?<=\.)\s/)[0] : '');
+      const tile = (e) => {
+        const tabs = reg.tabs(e.id);
+        const why = App.st.info && App.pageReason(e.id);
+        return `<div class="map-tile"><button type="button" class="map-head" data-open="${esc(e.id)}"><span class="ico" aria-hidden="true">${esc(e.icon)}</span>
+          <strong>${esc(e.label)}</strong>${why ? '<span class="chip">open fw</span>' : ''}</button>
+          <p class="muted small">${esc(e.blurb ?? first(e.hint))}</p>
+          ${tabs.length ? `<div class="map-tabs">${tabs.map((id) => {
+            const t = reg.get(id);
+            const fw = App.st.info && App.pageReason(id);
+            return `<button type="button" data-open="${esc(id)}"${fw ? ` class="needs-fw" title="${esc(fw)}"` : ''}>${esc(t.tab)}</button>`;
+          }).join('')}</div>` : ''}</div>`;
+      };
+      this.$('#home-map').innerHTML = `<h2>Everything on this keyboard <span class="muted small">find any setting with Ctrl K</span></h2>
+        ${reg.nav().filter((g) => g.group).map((g) => `<h3 class="map-group">${esc(g.group)}</h3>
+          <div class="map-grid">${g.pages.map(tile).join('')}</div>`).join('')}`;
+    }
 
     draw() {
       const { st } = App;

@@ -184,7 +184,7 @@ async function toggle(body = {}, keyboard = async () => { throw bad(503, 'no key
     const also = [...along].map((a) => byId.get(a).name);
     return { kind, id: f.id, enabled: body.enabled, choice: next, also: [...along],
       note: `${f.name} ${body.enabled ? 'on' : 'off'}${also.length ? ` (with ${also.join(', ')}, ${body.enabled ? 'which it needs' : 'which need it'})` : ''} is marked for the next build. `
-        + 'The keyboard has not changed: build and flash it in Feature gallery > Custom build (flashing asks first).' };
+        + 'The keyboard has not changed: build and flash it in Firmware > Custom build (flashing asks first).' };
   }
   if (kind === 'program') {
     if (typeof body.enabled !== 'boolean') throw bad(400, 'enabled: true or false');
@@ -231,7 +231,7 @@ const mcp = ({ z, conn }) => [{
   name: 'set_feature_enabled',
   description: 'Switch one gallery feature on or off. kind "plugin": an app plugin (games, synth), saved in config/plugins.json, takes effect '
     + 'when the app / MCP server starts again. kind "firmware": a part of the open firmware (ids from list_features): only marks the '
-    + 'choice for the next build, the keyboard does not change; building and flashing are done by the user in the web UI (Feature gallery '
+    + 'choice for the next build, the keyboard does not change; building and flashing are done by the user in the web UI (Firmware '
     + '> Custom build). Refused when a part needs another that is off. kind "program", id "main": runs (true) or stops (false) the '
     + 'program on the keyboard at once (open firmware with the script VM; a stopped program runs again after a replug).',
   input: { kind: z.enum(['plugin', 'firmware', 'program']).describe('plugin | firmware | program'),

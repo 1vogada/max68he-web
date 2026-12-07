@@ -17,11 +17,23 @@
       <button type="button" id="export-btn" class="primary">Export profile</button>
       <label class="file-btn"><input type="file" id="import-file" accept="application/json,.json" hidden>Import…</label>
     </div>
+  </section>
+  <section class="panel" id="keymap-restore" data-views="profiles">
+    <h2>Key maps after a firmware update</h2>
+    <p class="muted small">A firmware update backs up your key maps and rules first and puts them back after. If that last step failed, put a backup back from the Firmware page.</p>
+    <div class="row-buttons"><button type="button" id="open-restore">Restore key maps…</button></div>
   </section>`;
 
   // ---- backup to a file ----
   function bindBackup() {
     const { $, api, busy, toast } = App;
+    // the restore lives with the flasher (Firmware > Update; web version: its "Restore key maps from a backup")
+    $('#open-restore').onclick = async () => {
+      if (!App.goto('updates')) return;
+      await App.page.load('updates');
+      const box = $('#wf-bk-box');
+      if (box) { box.open = true; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    };
     $('#export-btn').onclick = () => busy($('#backup'), 'Reading the whole profile…', async () => {
       const data = await api('POST', '/api/export');
       const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });

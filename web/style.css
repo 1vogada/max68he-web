@@ -84,6 +84,34 @@ nav button:hover { background: var(--surface-2); color: var(--text); }
 nav button.on { background: linear-gradient(90deg, var(--accent-soft), transparent); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
 nav button.needs-fw::after { content: "open fw"; margin-left: auto; font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; }
 .ico { width: 18px; text-align: center; color: var(--accent); }
+/* sidebar search (nav-search.js) */
+.nav-search { position: relative; margin: 0 2px 6px; }
+.nav-search input {
+  width: 100%; box-sizing: border-box; padding: 8px 52px 8px 30px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--surface) no-repeat 10px 50% / 13px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E");
+  font-size: 13px;
+}
+.nav-search input::-webkit-search-cancel-button { display: none; }
+.nav-search kbd {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  font-family: inherit; font-size: 10px; line-height: 1; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px;
+}
+.nav-search input:focus + kbd { display: none; }
+.nav-results {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; display: grid; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / .18);
+}
+.nav-results[hidden] { display: none; }
+.nav-results p { margin: 6px 8px; }
+.nav-results button { display: grid; gap: 2px; text-align: left; background: none; border: 0; border-radius: 7px; padding: 7px 9px; cursor: pointer; }
+.nav-results button strong { font-weight: 600; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.nav-results button .small { font-size: 11.5px; line-height: 1.35; }
+.nav-results button.on, .nav-results button:hover { background: var(--accent-soft); }
+.nav-results .chip { font-size: 10px; padding: 0 6px; }
+/* a tab that needs the open firmware this keyboard lacks */
+.seg-tabs button.needs-fw { opacity: .55; }
+.seg-tabs button.needs-fw::after { content: "open fw"; margin-left: 6px; font-size: 9.5px; border: 1px solid var(--line); border-radius: 99px; padding: 0 5px; vertical-align: 1px; }
 
 /* ---- main ------------------------------------------------------------- */
 .main { min-width: 0; padding: 18px 28px 40px; }
@@ -151,6 +179,21 @@ h2 { font-size: 15px; margin: 0; display: flex; justify-content: space-between; 
 .cm .link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .cm .cm-status, .cm .cm-keys, .cm .cm-binds { margin: 0; }
 @media (min-width: 1000px) { .quick-card.cm { grid-column: span 2; } }
+/* Home: the map of every nav entry and its tabs (pages/quick.js) */
+.map-group { margin: 18px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 600; }
+.map-group:first-of-type { margin-top: 6px; }
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.map-tile { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); display: grid; gap: 6px; align-content: start; }
+.map-tile p { margin: 0; line-height: 1.4; }
+.map-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; font-size: 15px; }
+.map-head:hover strong { color: var(--accent); }
+.map-head .chip { margin-left: auto; font-size: 10px; }
+.map-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.map-tabs button { font-size: 12px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--muted); }
+.map-tabs button:hover { color: var(--text); border-color: var(--accent); }
+.map-tabs button.needs-fw { opacity: .55; }
+/* Profiles & backup: the key-map restore lives in the web version's flasher only */
+html:not([data-web]) #keymap-restore { display: none !important; }
 .profile-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .profile-card input[type="color"] { width: 26px; height: 26px; padding: 0; border: 0; background: none; }
 .profile-name { font-weight: 600; min-width: 0; width: 100%; }
@@ -388,6 +431,7 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); }
   nav button { width: auto; white-space: nowrap; }
   nav button.needs-fw::after { display: none; }
   .nav-group { display: none; }
+  .nav-search kbd { display: none; }
   .main { padding: 16px; }
 }
 @media (max-width: 640px) {

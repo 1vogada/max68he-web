@@ -5,6 +5,17 @@
   {
    "board": 2755,
    "model": "MAX68HE",
+   "file": "x68max-2755-b774e3e.bin",
+   "commit": "b774e3ef9274d0ca9cd2fdfc985cc2d3af4f0253",
+   "committedAt": "2026-12-04T16:57:31+01:00",
+   "builtAt": "2026-12-07T08:37:39.703Z",
+   "size": 118296,
+   "sha256": "c2dbefffe4379f5d8a983ae429b32553410328077ac9cc1aa943545a8d8f91a6",
+   "notes": "Plug-in wave: when the keyboard is plugged in, a ring of light spreads from the USB port over every key, the keys go dark, then your lighting fades in (not tried on a keyboard yet). Built on top of 987e5f5 (rule walker extras)."
+  },
+  {
+   "board": 2755,
+   "model": "MAX68HE",
    "file": "x68max-2755-3e54766.bin",
    "commit": "3e54766a2f9193a9728491018b79e57ee6338633",
    "committedAt": "2026-10-30T14:05:36+01:00",

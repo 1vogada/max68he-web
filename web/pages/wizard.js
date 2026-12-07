@@ -58,6 +58,7 @@
     <div class="kc-tools" data-nodirty>
       <select id="kc-examples" data-nodirty aria-label="Examples"><option value="">Examples…</option></select>
       <button type="button" id="kc-from-blocks" data-nodirty title="Open what the keyboard holds: its stored script and the key action maps in its program (what the Wizard and Blocks tabs edit), as one script">From the keyboard</button>
+      <label class="file-btn" data-nodirty title="Open a kbcode script (.js or .txt) from this computer into the editor"><input type="file" id="kc-open-file" accept=".js,.txt,.kb,text/javascript,text/plain" hidden>Open file…</label>
       <button type="button" id="kc-docs-btn" data-nodirty aria-expanded="false" aria-controls="kc-docs">Docs</button></div>
     <p class="muted small" id="kc-status">Loading the editor…</p>
     <p class="small kc-setup" id="kc-setup" data-nodirty hidden></p>

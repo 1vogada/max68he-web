@@ -453,6 +453,16 @@
       $('#kc-setup').addEventListener('click', (e) => {
         if (e.target.closest('[data-maps]') && S.setup) replace(S.setup.mapsCode, 'the key action maps as they are on the keyboard').catch(() => {});
       });
+      // a script file from this computer (e.g. a downloaded program): into the editor, then Check / Apply as usual
+      $('#kc-open-file').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        if (file.size > 512 * 1024) { App.toast('That file is too big for a keyboard script', true); return; }
+        await boot();
+        const text = await file.text();
+        if (await replace(text.endsWith('\n') ? text : `${text}\n`, `the file "${file.name}"`)) App.toast(`Opened ${file.name}: Check, then Apply to the keyboard`);
+      });
       $('#kc-docs-btn').addEventListener('click', () => toggleDocs());
       $('#kc-docs-close').addEventListener('click', () => toggleDocs(false));
       $('#kc-examples').addEventListener('focus', () => loadDocs());

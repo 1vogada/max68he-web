@@ -9,7 +9,7 @@
 //   Home
 //   Customise  · Switches · Remap · Advanced keys · Typing · Key wizard · Lighting · Gamepad & mouse
 //   Extras     · Key stats · Gamepad tester · Assistant (+ plugins: Games, Synth)
-//   Keyboard   · Profiles & backup · Firmware · Settings
+//   Keyboard   · Profiles & backup · Code on keyboard · Firmware · Settings
 // group '' = no heading. Search (sidebar, Ctrl+K) finds any page or tab by name, hint or alias.
 (() => {
   const { page } = window.App;
@@ -106,6 +106,11 @@
   page({ id: 'profiles', blurb: 'Four profiles on the keyboard, copies on this PC, backup files.', group: 'Keyboard', label: 'Profiles & backup', title: 'Profiles & backup', icon: '▣', board: false,
     aliases: ['my-profiles', 'backup', 'restore'], files: ['pages/profiles.js'],
     hint: 'The keyboard keeps four profiles on board; the active one is what every page shows and edits. Name them, keep copies on this PC, back one up to a file or load one from a file.' });
+  // everything programmed into the keyboard, read back and shown in full (read only; Key wizard > Code edits it)
+  page({ id: 'program', blurb: 'All the code stored on the keyboard: its program, rules and modes, read back in full.', group: 'Keyboard',
+    label: 'Code on keyboard', title: 'Code on keyboard', icon: '{}', board: false, openFw: true,
+    aliases: ['code', 'program-code', 'keyboard-code', 'script'], files: ['pages/program.js'],
+    hint: 'Everything programmed into the keyboard, read back from it: the program and whether it runs, the whole setup as one script, the rules as JSON. Read only: change it in Key wizard > Code (Open in Key wizard › Code).' });
   // Firmware: Update first (what people come for), then the feature gallery and its custom build, then what the
   // firmware does on its own (options, on-board settings), then the temporary self-test
   page({ id: 'updates', blurb: 'Update the firmware, the feature gallery, firmware options.', group: 'Keyboard', label: 'Firmware', tab: 'Update', title: 'Firmware', icon: '⇪', board: false,

@@ -91,7 +91,7 @@ test('the 2026-12-07 overhaul: Home, then one nav entry per job in three groups,
     ['', ['quick']],                                                   // Home, no heading
     ['Customise', ['actuation', 'keymap', 'advanced', 'texts', 'wizard', 'lighting', 'analog']],
     ['Extras', ['stats', 'gamepad-test', 'assistant']],
-    ['Keyboard', ['profiles', 'updates', 'settings']],
+    ['Keyboard', ['profiles', 'program', 'updates', 'settings']],
   ]);
   // every nav entry has a one-line blurb for the Home map and search
   for (const g of realNav().nav()) for (const p of g.pages) assert.ok(p.blurb, `${p.id}: blurb`);
@@ -164,6 +164,7 @@ test('search: finds pages and tabs by name, old name or hint, names first; path 
   assert.strictEqual(first('backup'), 'profiles');
   assert.strictEqual(first('per-key'), 'paint');
   assert.strictEqual(first('key depth'), 'lighting');            // the Key depth effect
+  assert.strictEqual(first('code on keyboard'), 'program');
   assert.strictEqual(first('polling'), 'settings');            // only in the hint
   assert.deepStrictEqual(r.search(''), []);
   assert.deepStrictEqual(r.search('zzzz'), []);

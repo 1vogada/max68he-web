@@ -9,6 +9,8 @@ const PID = DEFAULT.pid;          // the MAX68HE; other models pass their own
 const MIN_WRITE_GAP_MS = 12;      // faster stalls the endpoint until replug
 const SETTLE_MS = 10;             // reply ready after a GET
 const REPLY_TRIES = 5;
+const SLOW_REPLY_MS = 60;         // then keep re-reading (no resend) for a slow answer
+const SLOW_REPLY_TRIES = 20;      // about 1.2 s more before giving up
 const FLASH_PAGE_GAP_MS = 100;    // between pages of one flash batch
 const FLASH_SETTLE_MS = 2000;     // idle after a flash batch
 const FLASH_COOLDOWN_MS = 10000;  // between flash batches
@@ -81,6 +83,13 @@ class Transport {
       await this.rawSend(buf);
       for (let i = 1; i <= REPLY_TRIES; i++) {
         await sleep(SETTLE_MS * i);
+        const r = await this.rawRead();
+        if (r[0] === buf[0]) return r;
+      }
+      // a busy keyboard (a running program, the web version over WebHID) can answer late:
+      // wait longer, never resend (a second SET-like GET could run twice)
+      for (let i = 0; i < SLOW_REPLY_TRIES; i++) {
+        await sleep(SLOW_REPLY_MS);
         const r = await this.rawRead();
         if (r[0] === buf[0]) return r;
       }

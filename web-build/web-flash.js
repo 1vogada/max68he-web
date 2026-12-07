@@ -10,6 +10,8 @@ const hid = require('node-hid');                    // web-build/node-hid.js
 const R = require('../src/ryflash');
 const { whileFlashing } = require('../src/web/server');
 const { keepKeyMaps, restoreKeyMaps } = require('../src/flash-keymaps');
+const { keepScript, restoreScript } = require('../src/flash-script');
+const bfs = require('fs');                         // web-build/fs.js: config/ in localStorage
 const { Keyboard } = require('../src/keyboard');
 const models = require('../src/models');
 
@@ -43,6 +45,11 @@ function panel() {
     </div>
     <p class="muted small" id="wf-licence" hidden>The listed builds come with their licences:
       <a href="firmware/LICENSE-firmware.txt" target="_blank" rel="noopener">LICENSE-firmware.txt</a>.</p>
+    <details class="small wf-help" id="wf-bk-box">
+      <summary>Restore key maps from a backup</summary>
+      <p>Every flash from this page first saves the key maps (with their conditions and modes) in this browser. If keys lost their rules after a flash, write a backup back here.</p>
+      <div class="row-buttons"><select id="wf-bk"></select> <button type="button" id="wf-bk-go">Restore</button></div>
+    </details>
     <details class="small wf-help">
       <summary>If a flash fails</summary>
       <ol>
@@ -156,6 +163,49 @@ async function loadManifest() {
   };
 }
 
+const hasMaps = (kept) => Boolean(kept.maps?.length || kept.table?.modeNames?.some(Boolean) || kept.table?.program?.maps?.length);
+
+// A key map backup file (flash-keymaps.js keepTable) -> { maps, table } for restoreKeyMaps
+function tableFromBackup(j) {
+  if (!j || j.format !== 'max68he-keymaps') throw new Error('not a key map backup');
+  if (j.program) {
+    const modeNames = j.modeNames ?? Array.from({ length: 32 }, (_, i) => j.program.modes?.find((m) => m.id === i + 1)?.name ?? '');
+    return { maps: j.program.maps ?? [], table: { maps: [], program: j.program, modeNames } };
+  }
+  return { maps: j.maps ?? [], table: { maps: j.maps ?? [], ...(j.conditions && { conditions: j.conditions, modeNames: j.modeNames }), ...(j.modeFlash && { modeFlash: j.modeFlash }) } };
+}
+
+// the key map backups in this browser, newest first
+function backups() {
+  let names = [];
+  try { names = bfs.readdirSync(BACKUP_DIR); } catch { /* none */ }
+  return names.filter((n) => /^keymaps-.*\.json$/.test(n)).sort().reverse();
+}
+
+function fillBackups() {
+  const list = backups(), sel = $('#wf-bk');
+  sel.replaceChildren();
+  for (const n of list) sel.add(new Option(n.replace(/^keymaps-|\.json$/g, '').replace(/T(\d\d)-(\d\d)-(\d\d).*/, ' $1:$2:$3 UTC'), n));
+  if (!list.length) sel.add(new Option('No key map backups in this browser', ''));
+  $('#wf-bk-go').disabled = running || !list.length;
+}
+
+async function restoreBackup() {
+  const name = $('#wf-bk').value;
+  if (!name || running) return;
+  let t;
+  try { t = tableFromBackup(JSON.parse(bfs.readFileSync(`${BACKUP_DIR}/${name}`))); } catch (e) { say(`${name}: ${e.message}`); return; }
+  const ask = window.App?.ui?.ask ?? (async (m) => window.confirm(m));
+  if (!await ask(`Write the key maps from this backup (${t.maps.length} keys) back to the keyboard?\n\nThey replace the key action maps it has now.`, { ok: 'Restore' })) return;
+  running = true;
+  refresh();
+  const keyMaps = { kept: t.maps.length, restored: 0, file: `${BACKUP_DIR}/${name}`, error: null };
+  try {
+    await whileFlashing(() => restoreKeyMaps(() => Keyboard.open({ key: BOARD.key }), t.maps, keyMaps, { say, table: t.table }));
+    if (!keyMaps.error) window.App?.toast?.('Key maps restored');
+  } catch (e) { say(`Restore failed: ${e.message}`); } finally { running = false; refresh(); }
+}
+
 function outcome(e, keyMaps) {
   const backup = keyMaps?.file ? ` The key maps were not restored; the backup is in this browser's storage (${keyMaps.file}).` : '';
   if (e.stage === 'writing') {
@@ -193,7 +243,7 @@ async function flash() {
     await whileFlashing(async () => {
       step('keep', 'now');
       if (!recover) {
-        kept = await keepKeyMaps(open, { backupDir: BACKUP_DIR, say });
+        kept = await keepKeyMaps(open, { backupDir: BACKUP_DIR, say, alsoKeep: (kb) => keepScript(kb, { backupDir: BACKUP_DIR, say }) });
         if (kept.stop) throw R.flashError(kept.stop.replace(/; try again$/, ''), 'before');
       }
       step('keep', kept.maps?.length ? 'ok' : 'skip');
@@ -213,9 +263,12 @@ async function flash() {
         say(`Warning: flashed from updater mode without a model check, and the keyboard now reports model ${r.postDevId}, not ${BOARD.boardId}.`);
       }
       ok = true;
-      if (kept.maps?.length) {
+      // as the desktop flasher (flasher.js): the program first, then the maps with their whole table
+      // (conditions, modes, the program's rules); bare maps lose their conditions and modes
+      if (kept.also) await restoreScript(open, kept.also, { say });
+      if (hasMaps(kept)) {
         step('restore', 'now');
-        await restoreKeyMaps(open, kept.maps, kept.keyMaps, { say });
+        await restoreKeyMaps(open, kept.maps, kept.keyMaps, { say, table: kept.table });
         step('restore', kept.keyMaps.error ? 'fail' : 'ok');
       } else step('restore', 'skip');
       step('done', 'ok');
@@ -249,6 +302,8 @@ function mount() {
     if (f) useImage(new Uint8Array(await f.arrayBuffer()), f.name);
   };
   $('#wf-go').onclick = () => flash();
+  $('#wf-bk-go').onclick = () => restoreBackup();
+  $('#wf-bk-box').addEventListener('toggle', fillBackups);
   $('#wf-find').onclick = async () => {
     try {
       await hid.request(undefined, hid.UPDATER_FILTERS);
@@ -263,4 +318,4 @@ function mount() {
   return true;
 }
 
-module.exports = { mount, useImage, outcome };
+module.exports = { mount, useImage, outcome, tableFromBackup };

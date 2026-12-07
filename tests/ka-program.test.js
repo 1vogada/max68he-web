@@ -207,3 +207,40 @@ test('kbcode check on a KEYACT=0 keyboard: a script still in its VM 3 form (uplo
   const r = await K.check(DEPTH, { keyboard: kb });
   assert.strictEqual(r.changes, 0, JSON.stringify(r.summary));
 });
+
+// The web flasher (until 2026-12-07) passed the program's bare maps to restoreKeyMaps without the table: on a
+// KEYACT=0 keyboard that failed before writing (the "Restore key maps" step showed a fail; the program kept the
+// maps by itself). With the table, as the desktop flasher does, and from a backup file, the restore works.
+test('flash restore on a KEYACT=0 keyboard: the kept table brings the rules back whole; a backup file restores them', async () => {
+  const os = require('os'), path = require('path'), fs = require('fs');
+  const { keepKeyMaps, restoreKeyMaps } = require('../src/flash-keymaps');
+  const { tableFromBackup } = require('../web-build/web-flash');
+  const { kb } = fakeProgramKeyboard();
+  await kb.setKeyActionsBatch({ maps: USER.maps, modes: USER.modes.map(({ id, name }) => ({ id, name })) });
+  const want = strip(await kb.getKeyActions());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ka-web-'));
+  const open = async () => kb;
+  kb.close = () => {};
+  const kept = await keepKeyMaps(open, { backupDir: dir, say: () => {} });
+  assert.ok(kept.table.program && kept.maps.length === want.length);
+  // the old web call (bare maps): fails before writing, the maps stay as they were
+  const old = { ...kept.keyMaps };
+  await restoreKeyMaps(open, kept.maps, old, { say: () => {} });
+  assert.match(old.error, /restoring failed/);
+  assert.deepStrictEqual(strip(await kb.getKeyActions()), want, 'nothing written');
+  // the fixed call: the table
+  const km = { ...kept.keyMaps };
+  await restoreKeyMaps(open, kept.maps, km, { say: () => {}, table: kept.table });
+  assert.strictEqual(km.error, null);
+  assert.deepStrictEqual(strip(await kb.getKeyActions()), want);
+  assert.deepStrictEqual((await kb.getModes()).slice(0, 2).map((m) => m.name), ['Mouse', 'Tilde']);
+  // clear them, then restore from the backup file as the Update page's "Restore key maps" does
+  await kb.setKeyActionsBatch({ maps: [], remove: [1] });   // Esc's rules gone
+  assert.strictEqual((await kb.getKeyActions()).length, want.length - 1);
+  const t = tableFromBackup(JSON.parse(fs.readFileSync(kept.file, 'utf8')));
+  const km2 = { kept: t.maps.length, restored: 0, file: kept.file, error: null };
+  await restoreKeyMaps(open, t.maps, km2, { say: () => {}, table: t.table });
+  assert.strictEqual(km2.error, null);
+  assert.deepStrictEqual(strip(await kb.getKeyActions()), want);
+  assert.throws(() => tableFromBackup({ format: 'other' }), /not a key map backup/);
+});

@@ -163,6 +163,7 @@ test('search: finds pages and tabs by name, old name or hint, names first; path 
   assert.strictEqual(first('gamepad test'), 'gamepad-test');
   assert.strictEqual(first('backup'), 'profiles');
   assert.strictEqual(first('per-key'), 'paint');
+  assert.strictEqual(first('key depth'), 'lighting');            // the Key depth effect
   assert.strictEqual(first('polling'), 'settings');            // only in the hint
   assert.deepStrictEqual(r.search(''), []);
   assert.deepStrictEqual(r.search('zzzz'), []);

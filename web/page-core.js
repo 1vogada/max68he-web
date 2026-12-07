@@ -120,6 +120,8 @@
           if (!s) { score = 0; break; }
           score += s;
         }
+        const phrase = words.join(' ');
+        if (score && words.length > 1 && names.some((n) => n.includes(phrase))) score += 30;   // the whole query is a name
         if (score) out.push({ id: e.id, path: path(e.id), hint: typeof e.hint === 'function' ? '' : e.hint ?? '', score, order: out.length });
       }
       return out.sort((a, b) => b.score - a.score || a.order - b.order).slice(0, limit).map(({ id, path: p, hint }) => ({ id, path: p, hint }));

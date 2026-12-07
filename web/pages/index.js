@@ -78,7 +78,7 @@
       : 'Per key, say what happens at which depth or after how long it is held: keys, gamepad and mouse. Click a key, pick a starting point and answer the questions.') });
 
   // Lighting: one entry, its pages are tabs (Effects, Per-key colour, Layers)
-  page({ id: 'lighting', blurb: 'Effects, per-key colours and lighting layers.', group: 'Customise', label: 'Lighting', tab: 'Effects', title: 'Lighting', icon: '✦', aliases: ['effects', 'rgb'],
+  page({ id: 'lighting', blurb: 'Effects, per-key colours and lighting layers.', group: 'Customise', label: 'Lighting', tab: 'Effects', title: 'Lighting', icon: '✦', aliases: ['effects', 'rgb', 'key-depth', 'press-depth'],
     files: [...LIGHT, 'effect-presets.js', 'droplet-core.js', 'fx-core.js', 'pfx-core.js', 'effect-preview.js', 'pages/lighting.js'],
     hint: 'Pick an effect and its colour. The keys above preview it as you press them; the keyboard shows it after you Save.' });
   page({ id: 'paint', parent: 'lighting', label: 'Per-key colour', aliases: ['per-key'], files: [...LIGHT, 'pages/paint.js'],

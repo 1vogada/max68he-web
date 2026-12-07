@@ -5,6 +5,17 @@
   {
    "board": 2755,
    "model": "MAX68HE",
+   "file": "x68max-2755-b774e3e.bin",
+   "commit": "b774e3ef9274d0ca9cd2fdfc985cc2d3af4f0253",
+   "committedAt": "2026-12-04T16:57:31+01:00",
+   "builtAt": "2026-12-07T09:11:13.540Z",
+   "size": 118400,
+   "sha256": "4cc84bd3a80dfd64f9c5beabba9485021e9608668ef3cbf900b007f2c2800efc",
+   "notes": "Plug-in wave on top of 987e5f5 (rule walker extras), built with Arm GNU Toolchain 14.2 like every other build here (the earlier upload of this commit was built with another compiler and broke the keyboard)."
+  },
+  {
+   "board": 2755,
+   "model": "MAX68HE",
    "file": "x68max-2755-3e54766.bin",
    "commit": "3e54766a2f9193a9728491018b79e57ee6338633",
    "committedAt": "2026-10-30T14:05:36+01:00",

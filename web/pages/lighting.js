@@ -84,6 +84,7 @@
 
     fill(l) {
       const e = this.f.elements;
+      this.keepMode(l.mode);
       e.mode.value = l.mode;
       this.optionRow(l.option);
       e.brightness.value = l.brightness;
@@ -92,6 +93,19 @@
       e.color.value = App.ui.hex([l.r, l.g, l.b]);
       e.presetColour.value = l.presetColour ?? 0;
       e.colourKind.value = l.rainbow ? 'rainbow' : l.presetColour !== null ? 'preset' : 'custom';
+    }
+    // the keyboard can be on an effect this list does not offer (the Paint picture, the live
+    // screen colour, one a program set): show it as "Current" so the list is never blank, and
+    // Save leaves it alone instead of sending an empty effect
+    keepMode(mode) {
+      const sel = this.f.elements.mode;
+      App.$$('optgroup[data-current]', sel).forEach((o) => o.remove());
+      if (mode === undefined || mode === null || [...sel.options].some((o) => Number(o.value) === mode)) return;
+      const name = { 0: 'None set', 13: 'Painted picture (Lighting › Paint)', 21: 'Live screen colour' }[mode] ?? this.st?.openModes?.[mode] ?? `Effect ${mode}`;
+      const g = Object.assign(document.createElement('optgroup'), { label: 'Current' });
+      g.dataset.current = 1;
+      g.append(new Option(`${name} (keep)`, mode));
+      sel.prepend(g);
     }
     outputs() {
       const e = this.f.elements;
@@ -116,7 +130,8 @@
 
     async save() {
       const e = this.f.elements;
-      const body = { mode: Number(e.mode.value), brightness: Number(e.brightness.value), speed: Number(e.speed.value),
+      const keep = !e.mode.value || e.mode.selectedOptions[0]?.parentElement?.dataset.current;
+      const body = { ...(keep ? {} : { mode: Number(e.mode.value) }), brightness: Number(e.brightness.value), speed: Number(e.speed.value),
         option: this.$('#option-row').hidden ? 0 : Number(e.option.value) };
       const kind = e.colourKind.value;
       if (kind === 'rainbow') body.rainbow = true;
